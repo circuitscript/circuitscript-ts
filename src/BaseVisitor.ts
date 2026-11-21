@@ -36,7 +36,8 @@ import { CallableParameter as CallableArgument, ComplexType,
     ImportedLibrary,
     NewContextOptions,
     ImportFunctionHandling as ImportFunctionHandling,
-    ComponentPinNetPair} from "./objects/types.js";
+    ComponentPinNetPair,
+    CFunctionEntry} from "./objects/types.js";
 import { CommonTokenStream, ParserRuleContext } from 'antlr4ng';
 import { BaseNamespace, DoubleDelimiter1, GlobalDocumentName, ParamKeys, 
     ReferenceTypes, TrailerArrayIndex, DefaultMaxNetRenameAttempts } from './globals.js';
@@ -621,9 +622,7 @@ export class BaseVisitor extends CircuitScriptParserVisitor<unknown> {
                 const arrayIndexValue = arrayIndex.toNumber();
                 const foundValue = useValue[arrayIndexValue];
 
-                const refType = foundValue instanceof ClassComponent
-                    ? ReferenceTypes.instance : ReferenceTypes.variable;
-
+                const refType = this.resolveReferenceType(foundValue);
                 nextReference = new AnyReference({
                     found: true,
                     type: refType,
@@ -767,10 +766,18 @@ export class BaseVisitor extends CircuitScriptParserVisitor<unknown> {
         rhsValue: any): void {
         
         const { trailers = [] } = leftSideReference;
+        const scope = this.getScope();
 
         if (trailers.length === 0) {
             // No trailers, directly assign the reference name
-            this.getScope().setVariable(assertDefined(leftSideReference.name, "Missing reference name"), rhsValue);
+            scope.setVariable(assertDefined(leftSideReference.name, "Missing reference name"), rhsValue);
+
+            // If a function exists at the scope, then remove it as it will 
+            // shadow variables.
+            const functionPath = `${this.getExecutor().namespace}${leftSideReference.name}`;
+            if (scope.functions.has(functionPath)){
+                scope.functions.delete(functionPath);
+            }
 
             let itemType = '';
             if (rhsValue instanceof ClassComponent) {
@@ -780,7 +787,6 @@ export class BaseVisitor extends CircuitScriptParserVisitor<unknown> {
                 );
             } else {
                 itemType = ReferenceTypes.variable;
-                this.getScope().setVariable(assertDefined(leftSideReference.name, "Missing reference name"), rhsValue);
                 this.log2(`assigned variable "${leftSideReference.name}" to "${rhsValue}"`);
             }
 
@@ -801,15 +807,19 @@ export class BaseVisitor extends CircuitScriptParserVisitor<unknown> {
                 leftSideReference.rootValue.setNestedParam(trailers, rhsValue);
 
             } else if (leftSideReference.rootValue instanceof Object) {
-                // TODO: instanceof use AnyReference?
+                
+                let lhsRootValue = leftSideReference.rootValue;
+                if (lhsRootValue instanceof ImportedLibrary){
+                    scope.setVariable(assertDefined(leftSideReference.name, "Missing reference name"), rhsValue);
+                    lhsRootValue = leftSideReference.name;
 
-                // Array access assignment
-                if (Array.isArray(trailers[0]) && trailers[0][0] === TrailerArrayIndex) {
-                    if (Array.isArray(leftSideReference.rootValue)) {
+                }else if (Array.isArray(trailers[0]) && trailers[0][0] === TrailerArrayIndex) {
+                    // Array access assignment
+                    if (Array.isArray(lhsRootValue)) {
                         const arrayIndexValue = trailers[0][1];
-                        leftSideReference.rootValue[arrayIndexValue] = rhsValue;
+                        lhsRootValue[arrayIndexValue] = rhsValue;
 
-                        this.log2(`assigned array index ${leftSideReference.rootValue} index: ${arrayIndexValue} value: ${rhsValue}`);
+                        this.log2(`assigned array index ${lhsRootValue} index: ${arrayIndexValue} value: ${rhsValue}`);
 
                     } else {
                         this.throwWithContext(lhsCtx, "Invalid array");
@@ -818,7 +828,7 @@ export class BaseVisitor extends CircuitScriptParserVisitor<unknown> {
                     // Object access assignment
 
                     // Expand the object first
-                    let expandedValue = leftSideReference.rootValue;
+                    let expandedValue = lhsRootValue;
 
                     // Skip the last trailer
                     trailers.slice(0, -1).forEach(trailer => {
@@ -827,10 +837,10 @@ export class BaseVisitor extends CircuitScriptParserVisitor<unknown> {
                     const lastTrailer = trailers.slice(-1)[0];
 
                     expandedValue[lastTrailer] = rhsValue;
-                    this.log2(`assigned object ${leftSideReference.rootValue} trailers: ${trailers} value: ${rhsValue}`)
+                    this.log2(`assigned object ${lhsRootValue} trailers: ${trailers} value: ${rhsValue}`)
                 }
 
-                sequenceParts.push(...['variable', [leftSideReference.rootValue, trailers], rhsValue]);
+                sequenceParts.push(...['variable', [lhsRootValue, trailers], rhsValue]);
             }
         }
     }
@@ -875,7 +885,6 @@ export class BaseVisitor extends CircuitScriptParserVisitor<unknown> {
         ctx: Call_trailerContext): AnyReference {
         
         const executor = this.getExecutor();
-                
         let parameters: CallableArgument[] = [];
 
         const ctxParameters = ctx.parameters();
@@ -921,6 +930,10 @@ export class BaseVisitor extends CircuitScriptParserVisitor<unknown> {
 
             this.functionCallCtx = ctx;
 
+            if (currentReference.type !== ReferenceTypes.function) {
+                this.throwWithContext(ctx, 'Invalid function');
+            }
+
             const [, functionResult] =
                 executor.callFunction(
                     currentReference,
@@ -945,12 +958,13 @@ export class BaseVisitor extends CircuitScriptParserVisitor<unknown> {
             if (isReference(functionResult)){
                 currentReference = functionResult;
             } else {
+
+                const useType = this.resolveReferenceType(functionResult);
                 currentReference = new AnyReference({
                     found: true,
                     value: functionResult,
                     trailers: [],
-                    type: (functionResult instanceof ClassComponent) ?
-                        ReferenceTypes.instance : ReferenceTypes.value,
+                    type: useType,
                 });
             }
         } catch (err) {
@@ -958,6 +972,16 @@ export class BaseVisitor extends CircuitScriptParserVisitor<unknown> {
         }
 
         return currentReference;
+    }
+
+    private resolveReferenceType(object: unknown): ReferenceTypes {
+        let type = ReferenceTypes.value;
+        if (object instanceof ClassComponent) {
+            type = ReferenceTypes.instance;
+        } else if (object instanceof CFunctionEntry) {
+            type = ReferenceTypes.function;
+        }
+        return type;
     }
 
     /**

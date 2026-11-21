@@ -1160,6 +1160,173 @@ print(test1(a=1, a=2, b=3))
     });
 });
 
+describe('function and variable shadowing', () => {
+    test('variable assignment replaces a function of the same name', async () => {
+        const { hasError, visitor } = await runScript(`
+def foo():
+    return 1
+foo = 5
+print(foo)
+`);
+
+        expect(hasError).toBe(false);
+        expect(visitor.printStream).toStrictEqual(['5']);
+    });
+
+    test('function definition replaces a variable of the same name', async () => {
+        const { hasError, visitor } = await runScript(`
+x = 3
+def x():
+    return 7
+print(x())
+`);
+
+        expect(hasError).toBe(false);
+        expect(visitor.printStream).toStrictEqual(['7']);
+    });
+
+    test('variable to function to variable round trip', async () => {
+        const { hasError, visitor } = await runScript(`
+x = 3
+def x():
+    return 7
+print(x())
+x = 4
+print(x)
+`);
+
+        expect(hasError).toBe(false);
+        expect(visitor.printStream).toStrictEqual(['7', '4']);
+    });
+
+    test('function to variable to function round trip', async () => {
+        const { hasError, visitor } = await runScript(`
+def foo():
+    return 1
+foo = 5
+print(foo)
+def foo():
+    return 2
+print(foo())
+`);
+
+        expect(hasError).toBe(false);
+        expect(visitor.printStream).toStrictEqual(['5', '2']);
+    });
+
+    test('local variable shadows an outer function without removing it', async () => {
+        const { hasError, visitor } = await runScript(`
+def foo():
+    return 1
+def bar():
+    foo = 9
+    return foo
+print(bar())
+print(foo())
+`);
+
+        expect(hasError).toBe(false);
+        expect(visitor.printStream).toStrictEqual(['9', '1']);
+    });
+
+    test('add on a function name reports the function error', async () => {
+        const message = await runScriptExpectError(`
+from "std" import *
+def foo():
+    return 1
+add foo
+`);
+
+        expect(message).toContain('Function definition used for component');
+    });
+
+    test('add on a non-component value reports the generic error', async () => {
+        const message = await runScriptExpectError(`
+from "std" import *
+add 5
+`);
+
+        expect(message).toContain('Invalid component');
+        expect(message).not.toContain('Function definition');
+    });
+
+    test('add on an undeclared name keeps the not-found error', async () => {
+        const message = await runScriptExpectError(`
+from "std" import *
+add nothing_here
+`);
+
+        expect(message).toContain('Could not find component: nothing_here');
+    });
+
+    test('calling a variable that shadowed a function reports Invalid function', async () => {
+        const message = await runScriptExpectError(`
+def foo():
+    return 1
+foo = 5
+print(foo())
+`);
+
+        expect(message).toContain('Invalid function');
+    });
+
+    test('calling a plain non-function value reports Invalid function', async () => {
+        const message = await runScriptExpectError(`
+x = 5
+print(x())
+`);
+
+        expect(message).toContain('Invalid function');
+    });
+
+    test('function stored in an array is still callable', async () => {
+        const { hasError, visitor } = await runScript(`
+def foo():
+    return 1
+arr = [foo]
+print(arr[0]())
+`);
+
+        expect(hasError).toBe(false);
+        expect(visitor.printStream).toStrictEqual(['1']);
+    });
+
+    test('add on an array element holding a function reports the function error', async () => {
+        const message = await runScriptExpectError(`
+from "std" import *
+def foo():
+    return 1
+arr = [foo]
+add arr[0]
+`);
+
+        expect(message).toContain('Function definition used for component');
+    });
+
+    test('add on a function returned from a call reports the function error', async () => {
+        const message = await runScriptExpectError(`
+from "std" import *
+def foo():
+    return 1
+def getf():
+    return foo
+add getf()
+`);
+
+        expect(message).toContain('Function definition used for component');
+    });
+
+    test('add on a non-component array element reports the generic error', async () => {
+        const message = await runScriptExpectError(`
+from "std" import *
+arr = [5]
+add arr[0]
+`);
+
+        expect(message).toContain('Invalid component');
+    });
+});
+
 describe('bare at: block tests', () => {
     test('bare at: block with no current component throws', async () => {
         const err = await runScriptExpectErrorObject(`

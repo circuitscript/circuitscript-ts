@@ -1379,6 +1379,11 @@ export class ExecutionContext {
             this.scope.functions.set(functionPath, functionEntry);
             this.log(`defined new function: ${functionPath}`);
         }
+
+        // Remove variable if it has the same name as function name.
+        if (this.scope.variables.has(functionName)) {
+            this.scope.variables.delete(functionName);
+        }
             
         this.__functionCache.set(functionPath, __runFunc);
         return functionEntry;
@@ -1419,6 +1424,57 @@ export class ExecutionContext {
 
         for (let i = 0; i < reversed.length; i++) {
             const context = reversed[i];
+
+            // Check if the idName is a library name
+            let isLibrary = false;
+            if (context.scope.libraries.has(idName)) {
+                const library = getOrThrow(context.scope.libraries, idName, "library");
+                if (library.importHandlingFlag === ImportFunctionHandling.AllWithNamespace) {
+                    // Only if this flag is set, then allow using the
+                    // library/namespace.
+                    isLibrary = true;
+                }
+            }
+
+            let isVariable = context.scope.variables.has(idName);
+
+            // TODO: idName will not resolve due to different naming
+            // format of instances
+            let isComponentInstance = context.scope.instances.has(idName);
+
+            if (isLibrary || isVariable || isComponentInstance) {                    
+
+                const scopeList = 
+                    isLibrary ? context.scope.libraries :
+                    (isVariable ? context.scope.variables : context.scope.instances);
+
+                const useValue = scopeList.get(idName);
+                
+                if (!isComponentInstance && (useValue instanceof ClassComponent)){
+                    isComponentInstance = true;
+                    isVariable = false;
+                }
+
+                const referenceType = 
+                    isLibrary ? ReferenceTypes.library :
+                    (isVariable ? ReferenceTypes.variable: ReferenceTypes.instance);
+                    
+                const tmpReference = this.resolveTrailers(
+                    referenceType,
+                    useValue, 
+                    trailers
+                );
+
+                return new DeclaredReference({
+                    type: referenceType,
+                    found: (tmpReference.value !== undefined),
+                    rootValue: tmpReference.rootValue,
+                    value: tmpReference.value,
+                    name: idName,
+                    trailers,
+                });
+            }
+
             const functionPath = `${context.namespace}${idName}`;
             if (context.hasFunction(functionPath)) {
                 return new DeclaredReference({
@@ -1452,56 +1508,6 @@ export class ExecutionContext {
                             });
                         }
                     }
-                }
-
-                // Check if the idName is a library name
-                let isLibrary = false;
-                if (context.scope.libraries.has(idName)) {
-                    const library = getOrThrow(context.scope.libraries, idName, "library");
-                    if (library.importHandlingFlag === ImportFunctionHandling.AllWithNamespace) {
-                        // Only if this flag is set, then allow using the
-                        // library/namespace.
-                        isLibrary = true;
-                    }
-                }
-
-                let isVariable = context.scope.variables.has(idName);
-
-                // TODO: idName will not resolve due to different naming
-                // format of instances
-                let isComponentInstance = context.scope.instances.has(idName);
-
-                if (isLibrary || isVariable || isComponentInstance) {                    
-
-                    const scopeList = 
-                        isLibrary ? context.scope.libraries :
-                        (isVariable ? context.scope.variables : context.scope.instances);
-
-                    const useValue = scopeList.get(idName);
-                    
-                    if (!isComponentInstance && (useValue instanceof ClassComponent)){
-                        isComponentInstance = true;
-                        isVariable = false;
-                    }
-
-                    const referenceType = 
-                        isLibrary ? ReferenceTypes.library :
-                        (isVariable ? ReferenceTypes.variable: ReferenceTypes.instance);
-                        
-                    const tmpReference = this.resolveTrailers(
-                        referenceType,
-                        useValue, 
-                        trailers
-                    );
-
-                    return new DeclaredReference({
-                        type: referenceType,
-                        found: (tmpReference.value !== undefined),
-                        rootValue: tmpReference.rootValue,
-                        value: tmpReference.value,
-                        name: idName,
-                        trailers,
-                    });
                 }
             }
         }

@@ -1771,12 +1771,15 @@ export class ParserVisitor extends BaseVisitor {
         const ctxDataExpr = ctx.data_expr();
         const ctxAssignmentExpr = ctx.assignment_expr();
 
+        let referenceType: ReferenceTypes | null = null;
+
         if (ctxDataExpr) {
             componentCtx = ctxDataExpr;
 
             this.setResult(ctxDataExpr, { keepReference: true });
             const reference = this.visitResult(ctxDataExpr) as AnyReference;
             if (reference.found) {
+                referenceType = reference.type;
                 dataResult = unwrapValue(reference);
             } else {
                 const { trailers = [], rootValue = null } = reference;
@@ -1894,11 +1897,25 @@ export class ParserVisitor extends BaseVisitor {
             if (dataResult instanceof ClassComponent) {
                 pinValue = (dataResult as ClassComponent).getDefaultPin();
             }  else {
-                const undeclaredRef = (dataResult as UndeclaredReference);
-                this.throwWithContext(
-                    componentCtx,
-                    'Invalid component: ' + undeclaredRef.reference.name
-                )
+                if (dataResult instanceof UndeclaredReference){
+                    const undeclaredRef = (dataResult as UndeclaredReference);
+                    this.throwWithContext(
+                        componentCtx,
+                        'Invalid component: ' + undeclaredRef.reference.name
+                    )
+                } else {
+                    if (referenceType === ReferenceTypes.function){
+                        this.throwWithContext(
+                            componentCtx,
+                            'Function definition used for component'
+                        );
+                    } else {
+                        this.throwWithContext(
+                            componentCtx,
+                            'Invalid component'
+                        );
+                    }
+                }
             }
         }
 
