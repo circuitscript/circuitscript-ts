@@ -76,6 +76,8 @@ export enum FrameParamKeys {
     SheetTotal = 'sheet_total',     // Total number of sheets
 
     PlaceDefault = 'place_default', // Default `place` state for components in the frame
+
+    Revision = 'revision',
 }
 
 /** Identifiers accepted after the optional title in a frame header. */
