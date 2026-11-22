@@ -1,6 +1,19 @@
 # Changelog
 
-## [v0.13.0](https://github.com/circuitscript/circuitscript-ts/compare/v0.12.2...v0.13.0)
+## [v0.13.1](https://github.com/circuitscript/circuitscript-ts/compare/v0.13.0...v0.13.1)
+
+[78ff594](https://github.com/circuitscript/circuitscript-ts/commit/78ff59440ef78661e5d4cf3ec1ed0502de2725bb)Fix function and variable shadowing in the same scope
+- 
+- Assigning a variable now removes a function of the same name, and defining
+- a function removes a variable of the same name. Variable lookup is
+- resolved before functions so locals shadow outer functions. Calling a
+- non-function reference throws 'Invalid function', and add on a function
+- reports 'Function definition used for component'. Function values held
+- in arrays or returned from calls are typed as functions.
+
+[44ea563](https://github.com/circuitscript/circuitscript-ts/commit/44ea563431b6e947404043b10de5af45ffb1c3dd)Added revision as sheet/frame param
+
+## [v0.13.0](https://github.com/circuitscript/circuitscript-ts/compare/v0.12.2...v0.13.0) - 2026-11-21
 
 [eadc16b](https://github.com/circuitscript/circuitscript-ts/commit/eadc16b5def9e7c96a4bbe62477d894a9fcaa641)Split callable expression into namespaced and plain forms
 - 
