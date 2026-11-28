@@ -72,7 +72,7 @@
         "build:release:cjs": "tsc -p tsconfig.release.cjs.json",
         "build:esm": "tsc -p tsconfig.esm.json",
         "build:release:esm": "tsc -p tsconfig.release.esm.json",
-        "build:viewer": "esbuild viewer/viewer-host.tsx --bundle --platform=browser --target=es2020 --format=iife --outfile=viewer/generated/viewer.js --tsconfig=viewer/tsconfig.json --define:process.env.NODE_ENV=\\\"production\\\"",
+        "build:viewer": "esbuild viewer/viewer-host.tsx --bundle --platform=browser --target=es2020 --format=iife --outfile=viewer/generated/viewer.js --tsconfig=viewer/tsconfig.json --define:process.env.NODE_ENV=\\\"production\\\" --minify",
         "rename:esm": "npx ts2mjs ./dist/esm && rm -rf ./dist/esm/*.js && rm -rf ./dist/esm/**/*.js",
         "build:watch": "concurrently -n tsc,viewer \"npm:build:watch:esm-tsc\" \"npm:build:watch:viewer\"",
         "build:watch:esm-tsc": "tsc -w -p tsconfig.esm.json",

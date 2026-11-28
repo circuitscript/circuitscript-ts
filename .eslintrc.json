@@ -44,7 +44,7 @@
       }
     },
     {
-      "files": ["viewer/*.tsx"],
+      "files": ["viewer/*.ts", "viewer/*.tsx"],
       "parserOptions": {
         "project": "viewer/tsconfig.json"
       }

@@ -35,58 +35,56 @@ full pipeline on a real .cst file.
       </svg>
   </template>
   <script>
-    window.__CS_COMPONENTS__ = [
-      {
-        domId: 'comp-0-R1',
-        type: 'resistor',
-        kind: 'component',
-        refDes: 'R1',
-        instanceName: 'R1',
-        sourceLine: null,
-        sourceFile: null,
-        params: [
-          { key: 'value', value: '10k' },
-          { key: 'tolerance', value: '5%' }
-        ],
-        pins: [
-          { id: '1', name: '1', type: 'passive', side: 'left', position: 0, netName: 'NET~1' },
-          { id: '2', name: '2', type: 'passive', side: 'right', position: 0, netName: 'NET~2' }
-        ]
-      },
-      {
-        domId: 'comp-0-C1',
-        type: 'capacitor',
-        kind: 'component',
-        refDes: 'C1',
-        instanceName: 'C1',
-        sourceLine: null,
-        sourceFile: null,
-        params: [
-          { key: 'value', value: '100nF' }
-        ],
-        pins: [
-          { id: '1', name: '1', type: 'passive', side: 'left', position: 0, netName: 'NET~2' },
-          { id: '2', name: '2', type: 'passive', side: 'right', position: 0, netName: 'GND' }
-        ]
-      },
-      {
-        domId: 'comp-0-U1',
-        type: 'ic',
-        kind: 'component',
-        refDes: 'U1',
-        instanceName: 'U1',
-        sourceLine: null,
-        sourceFile: null,
-        params: [
-          { key: 'part', value: 'LM358' }
-        ],
-        pins: [
-          { id: '1', name: 'VCC', type: 'power_input', side: 'top', position: 0, netName: 'VCC' },
-          { id: '2', name: 'GND', type: 'power_input', side: 'bottom', position: 0, netName: 'GND' },
-          { id: '3', name: 'OUT', type: 'output', side: 'right', position: 0, netName: 'NET~1' }
-        ]
-      }
-    ];
+    window.__CS_COMPONENTS__ = {
+      sourceFiles: [],
+      components: [
+        {
+          domId: 'comp-0-R1',
+          type: 'resistor',
+          refDes: 'R1',
+          instanceName: 'R1',
+          sourceLine: null,
+          params: [
+            { key: 'value', value: '10k' },
+            { key: 'tolerance', value: '5%' }
+          ],
+          pins: [
+            { id: '1', name: '1', type: 'passive', side: 'left', position: 0, netName: 'NET~1' },
+            { id: '2', name: '2', type: 'passive', side: 'right', position: 0, netName: 'NET~2' }
+          ]
+        },
+        {
+          domId: 'comp-0-C1',
+          type: 'capacitor',
+          refDes: 'C1',
+          instanceName: 'C1',
+          sourceLine: null,
+          params: [
+            { key: 'value', value: '100nF' }
+          ],
+          pins: [
+            { id: '1', name: '1', type: 'passive', side: 'left', position: 0, netName: 'NET~2' },
+            { id: '2', name: '2', type: 'passive', side: 'right', position: 0, netName: 'GND' }
+          ]
+        },
+        {
+          domId: 'comp-0-U1',
+          type: 'ic',
+          refDes: 'U1',
+          instanceName: 'U1',
+          sourceLine: null,
+          params: [
+            { key: 'part', value: 'LM358' }
+          ],
+          pins: [
+            { id: '1', name: 'VCC', type: 'power_input', side: 'top', position: 0, netName: 'VCC' },
+            { id: '2', name: 'GND', type: 'power_input', side: 'bottom', position: 0, netName: 'GND' },
+            { id: '3', name: 'OUT', type: 'output', side: 'right', position: 0, netName: 'NET~1' }
+          ]
+        }
+      ],
+      nets: []
+    };
   </script>
   <script src="generated/viewer.js"></script>
 </body>

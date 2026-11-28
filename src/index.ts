@@ -15,7 +15,7 @@ export * from './helpers.js';
 export * from './render/layout.js';
 export * from './render/render.js';
 export * from './render/generateOutputMetadata.js';
-export * from './render/generateHtmlOutput.js';
+export * from './render/html/generateHtmlOutput.js';
 export * from './render/KiCadNetListOutputHandler.js';
 export * from './lexer.js';
 export * from './keywords.js';

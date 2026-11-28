@@ -7,11 +7,15 @@
 import { render } from 'preact';
 import type { ComponentMeta, FrameMeta, PreviewTransport } from '../viewer-ui/src/index';
 import { PreviewApp } from '../viewer-ui/src/index';
+import type { HtmlComponentPayload } from '../src/render/html/htmlPayload';
+import { expandShortKeys } from '../src/render/html/htmlKeys';
+import { decodeHtmlPayload } from './decodePayload';
 
 declare global {
   interface Window {
-    __CS_COMPONENTS__?: ComponentMeta[];
-    __CS_FRAMES__?: FrameMeta[];
+    // Both are written with short property names, see htmlKeys.ts
+    __CS_COMPONENTS__?: unknown;
+    __CS_FRAMES__?: unknown;
   }
 }
 
@@ -39,8 +43,9 @@ function buildById<T extends { domId: string }>(items: T[] | undefined): Record<
   return byId;
 }
 
-const componentsById = buildById(window.__CS_COMPONENTS__);
-const framesById = buildById(window.__CS_FRAMES__);
+const payload = expandShortKeys<HtmlComponentPayload | undefined>(window.__CS_COMPONENTS__);
+const componentsById = buildById<ComponentMeta>(payload ? decodeHtmlPayload(payload) : []);
+const framesById = buildById(expandShortKeys<FrameMeta[] | undefined>(window.__CS_FRAMES__));
 
 const rootEl = document.getElementById('root');
 if (!rootEl) throw new Error('Missing #root element');

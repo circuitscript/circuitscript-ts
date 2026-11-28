@@ -30,7 +30,8 @@ import { KiCadSchOutputHandler, KiCadVersion } from "./render/KiCadSchOutputHand
 import { renderSheetsToSVG, generateSvgOutput, generatePdfOutput,
     clonePlainCanvas, applyInteractiveMarkup } from "./render/render.js";
 import { generateComponentMetadata, type ComponentMeta, generateFrameMetadata, type FrameMeta } from "./render/generateOutputMetadata.js";
-import { generateHtmlOutput } from "./render/generateHtmlOutput.js";
+import { generateHtmlOutput } from "./render/html/generateHtmlOutput.js";
+import { slimInteractiveSvg, moveTextAttributesToCss } from "./render/html/slimSvg.js";
 import { ERCReportItem, ERCSeverity, EvaluateERCRules } from "./rules-check/rules.js";
 import { assertDefined, getOrThrow, printWarnings, generateDebugSequenceAction, 
     sequenceActionString, SimpleStopwatch} from "./utils.js";
@@ -537,7 +538,8 @@ export async function renderScriptCustom(scriptData: string, outputPaths: string
                     const interactiveTimer = new SimpleStopwatch();
                     try {
                         applyInteractiveMarkup(metadata); // mutates `canvas` in place
-                        dataSvgOutput = generateSvgOutput(canvas, defaultZoomScale);
+                        dataSvgOutput = slimInteractiveSvg(
+                            generateSvgOutput(canvas, defaultZoomScale));
                     } catch (err) {
                         throw new RenderError(`Error during interactive SVG generation: ${err}`, 'svg_generation');
                     }
@@ -547,7 +549,9 @@ export async function renderScriptCustom(scriptData: string, outputPaths: string
                     componentMeta = generateComponentMetadata(renderedSheets);
                     frameMeta = generateFrameMetadata(renderedSheets);
                     if (outputReturnType === 'html' || htmlPaths.length > 0) {
-                        htmlOutput = generateHtmlOutput(dataSvgOutput, componentMeta, frameMeta, environment);
+                        htmlOutput = generateHtmlOutput(moveTextAttributesToCss(dataSvgOutput),
+                            componentMeta, frameMeta, environment,
+                            inputPath ? path.dirname(inputPath) : null);
                     }
                 }
 

@@ -1,7 +1,11 @@
 import { readFileSync, existsSync, unlinkSync } from 'fs';
 import { renderScript } from '../src/pipeline.js';
+import { ComponentTypes } from '../src/globals.js';
 import type { ComponentMeta, FrameMeta } from '../src/render/generateOutputMetadata.js';
 import { getTestEnvironment } from './helpers';
+import { decodeHtmlPayload } from '../viewer/decodePayload';
+import { expandShortKeys, htmlKeyDictionary } from '../src/render/html/htmlKeys.js';
+import { searchRefdes } from '../viewer-ui/src/lib/search';
 
 const renderPath = '__tests__/testData/renderData/';
 
@@ -18,16 +22,34 @@ describe('interactive HTML viewer output', () => {
         }
     });
 
-    function extractComponents(html: string): ComponentMeta[] {
-        const match = html.match(/window\.__CS_COMPONENTS__ = (\[.*?\]);/s);
+    function extractComponents(html: string): ReturnType<typeof decodeHtmlPayload> {
+        const match = html.match(/window\.__CS_COMPONENTS__ = (\{.*\});$/m);
         expect(match).not.toBeNull();
-        return JSON.parse(match![1]);
+        const shortPayload = JSON.parse(match![1]);
+        const { components, nets, sourceFiles } = htmlKeyDictionary;
+        expect(Object.keys(shortPayload).sort()).toEqual([components, nets, sourceFiles].sort());
+        return decodeHtmlPayload(expandShortKeys(shortPayload));
+    }
+
+    function extractSvg(html: string): string {
+        const match = html.match(/<template id="cs-svg-source">(.*?)<\/template>/s);
+        expect(match).not.toBeNull();
+        return match![1];
+    }
+
+    /** Id and class list of every start tag in the SVG string. */
+    function svgElements(svg: string): { tag: string; id: string | null; classes: string[] }[] {
+        return Array.from(svg.matchAll(/<[A-Za-z](?:[^<>"']|"[^"]*"|'[^']*')*>/g), ([tag]) => ({
+            tag,
+            id: tag.match(/\sid="([^"]*)"/)?.[1] ?? null,
+            classes: tag.match(/\sclass="([^"]*)"/)?.[1].split(/\s+/) ?? [],
+        }));
     }
 
     function extractFrames(html: string): FrameMeta[] {
         const match = html.match(/window\.__CS_FRAMES__ = (\[.*?\]);/s);
         expect(match).not.toBeNull();
-        return JSON.parse(match![1]);
+        return expandShortKeys(JSON.parse(match![1]));
     }
 
     test('generates a well-formed standalone HTML file', async () => {
@@ -465,5 +487,101 @@ branch:
         expect(svgKeys.has('-a-SIG')).toBe(true);
         expect(svgKeys.has('-b-SIG')).toBe(true);
         expect(svgKeys.has('SIG')).toBe(false);
+    });
+
+    async function renderInline(script: string, outputReturnType: 'html' | 'data-svg',
+        outputPaths: string[] = []) {
+
+        const environment = getTestEnvironment();
+        await environment.prepareSVGEnvironment();
+
+        const result = await renderScript(script, outputPaths, {
+            dumpNets: false,
+            dumpData: false,
+            showStats: false,
+            environment,
+            inputPath: 'scratch.cst',
+            outputReturnType,
+        });
+
+        expect(result.errors.length).toBe(0);
+        return result;
+    }
+
+    test('refdes search over the decoded .html metadata finds the resistor', async () => {
+        const result = await renderInline('from "std" import *\n\nadd res(10k)\n', 'html');
+
+        const components = extractComponents(result.outputReturn);
+        const componentsById = Object.fromEntries(components.map((component) => [component.domId, component]));
+        const resistor = components.find((component) =>
+            component.params.some((param) => param.key === 'value' && param.value === '10k'))!;
+        expect(resistor).toBeDefined();
+        expect(resistor.refDes).toBe('R1');
+
+        expect(searchRefdes(componentsById, 'R1')).toEqual([resistor.domId]);
+    });
+
+    test('every cs-component element has a decoded metadata entry when there is a text graphic', async () => {
+        const script = 'from "std" import *\n\nadd res(10k)\nadd text("some note")\n';
+
+        // data-svg keeps the graphic entry and its tagged group
+        const dataSvgResult = await renderInline(script, 'data-svg');
+        const graphics = (dataSvgResult.outputExtra as ComponentMeta[])
+            .filter((component) => component.type === ComponentTypes.graphic);
+        expect(graphics.length).toBeGreaterThan(0);
+        const dataSvgElements = svgElements(dataSvgResult.outputReturn);
+        for (const graphic of graphics) {
+            const element = dataSvgElements.find((element) => element.id === graphic.domId);
+            expect(element?.classes).toContain('cs-component');
+        }
+
+        const htmlResult = await renderInline(script, 'html');
+        const entryDomIds = new Set(extractComponents(htmlResult.outputReturn)
+            .map((component) => component.domId));
+        const htmlElements = svgElements(extractSvg(htmlResult.outputReturn));
+
+        const taggedElements = htmlElements.filter((element) =>
+            element.classes.includes('cs-component'));
+        expect(taggedElements.length).toBeGreaterThan(0);
+        for (const element of taggedElements) {
+            expect(element.id).not.toBeNull();
+            expect(entryDomIds).toContain(element.id);
+        }
+
+        // the graphic is still drawn
+        for (const graphic of graphics) {
+            expect(htmlElements.some((element) => element.id === graphic.domId)).toBe(true);
+        }
+    });
+
+    test("'data-svg' keeps text attributes, only the .html SVG uses cs-t classes", async () => {
+        const scriptData = readFileSync(`${renderPath}script1.cst`, { encoding: 'utf8' });
+        const textClassPattern = /^cs-t[0-9a-z]+$/;
+
+        // one run producing both data-svg and an .html file
+        const result = await renderInline(scriptData, 'data-svg', [outputPath]);
+
+        const dataSvg = result.outputReturn;
+        expect(dataSvg).not.toContain('svgjs:data');
+        const dataSvgTextElements = svgElements(dataSvg)
+            .filter((element) => /^<text[\s/>]/.test(element.tag));
+        expect(dataSvgTextElements.length).toBeGreaterThan(0);
+        expect(dataSvgTextElements.some((element) => /\sfont-size="/.test(element.tag))).toBe(true);
+        expect(svgElements(dataSvg).flatMap((element) => element.classes)
+            .filter((className) => textClassPattern.test(className))).toEqual([]);
+        expect(dataSvg).not.toMatch(/\.cs-t[0-9a-z]+\)?\s*\{/);
+
+        const htmlSvg = extractSvg(readFileSync(outputPath, { encoding: 'utf8' }));
+        const htmlTextElements = svgElements(htmlSvg)
+            .filter((element) => /^<text[\s/>]/.test(element.tag));
+        expect(htmlTextElements.length).toBe(dataSvgTextElements.length);
+        expect(htmlTextElements.some((element) => /\sfont-size="/.test(element.tag))).toBe(false);
+
+        const usedClasses = htmlTextElements.flatMap((element) => element.classes)
+            .filter((className) => textClassPattern.test(className));
+        expect(usedClasses.length).toBeGreaterThan(0);
+        for (const className of usedClasses) {
+            expect(htmlSvg).toContain(`:where(.${className}){`);
+        }
     });
 });

@@ -5,5 +5,5 @@
     "jsxImportSource": "preact",
     "lib": ["es2022", "dom"]
   },
-  "include": ["viewer-host.tsx"]
+  "include": ["viewer-host.tsx", "decodePayload.ts"]
 }
