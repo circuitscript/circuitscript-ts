@@ -11,6 +11,13 @@ import { StyleOverrideClass } from "../svgClasses.js";
  * path element, no dash pattern, and the dots stay crisp.
  */
 
+/*
+ * svgdom's bbox spreads every segment of a path's `d` into one call, which
+ * overflows the stack somewhere past ~10k segments. Large sheets can exceed
+ * that, so the dots are split across several paths.
+ */
+const MaxDotsPerPath = 2000;
+
 export function convertGridToPdfDots(sheetCanvas: Svg): void {
     const dotSize = milsToMM(3).toNumber();
     const pitch = defaultGridSizeUnits;
@@ -45,12 +52,20 @@ export function convertGridToPdfDots(sheetCanvas: Svg): void {
         el.removeClass(StyleOverrideClass);
         el.attr('style', null);
         el.attr({
-            d: segs.join(''),
+            d: segs.slice(0, MaxDotsPerPath).join(''),
             stroke: color,
             'stroke-width': size,
             'stroke-linecap': 'butt',
             'stroke-dasharray': null,
             fill: 'none',
         });
+
+        let prev = el;
+        for (let i = MaxDotsPerPath; i < segs.length; i += MaxDotsPerPath) {
+            const extra = el.clone();
+            extra.attr('d', segs.slice(i, i + MaxDotsPerPath).join(''));
+            extra.insertAfter(prev);
+            prev = extra;
+        }
     });
 }
