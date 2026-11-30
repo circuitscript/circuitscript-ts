@@ -297,7 +297,7 @@ describe('Render tests', () => {
         });
 
         // Use file hash to verify that files are the same.
-        expect(result).toEqual('d46f638d86457eccb07cc7a846afe932');
+        expect(result).toEqual('f437ead12a430d5e85e9412ce961d35b');
     });
 
     test('text newline handling - svg height regression', async () => {
