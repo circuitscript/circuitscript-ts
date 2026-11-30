@@ -156,10 +156,8 @@ export function serializeLibraryScope(
         flushGroup();
     }
 
-    const imports: SerializedExpression[] = [];
-    for (const [, lib] of importedLib.context.scope.libraries) {
-        imports.push(lib.importStatement);
-    }
+    // Only this library's own import statements, as written.
+    const imports: SerializedExpression[] = [...importedLib.context.scope.importStatements];
 
     return {
         schemaVersion: CACHE_SCHEMA_VERSION,

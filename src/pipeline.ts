@@ -268,7 +268,7 @@ export async function renderScriptCustom(scriptData: string, outputPaths: string
     const componentLinks = visitor.getComponentCtxLinks();
     const componentNamespaceLinks = visitor.getComponentNamespaceCtxLinks();
 
-    const importedLibraries = Array.from(visitor.getScope().libraries.values());
+    const importedLibraries = visitor.getImportedLibraries();
     for (let i = 0; i < postAnnotationCallbacks.length; i++) {
         await postAnnotationCallbacks[i](options, scriptData, tree, 
             tokens, componentLinks, componentNamespaceLinks, 

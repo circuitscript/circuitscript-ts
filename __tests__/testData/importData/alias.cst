@@ -1,0 +1,5 @@
+import "./lib"
+import "lib"
+
+def alias_func():
+    return lib.lib_func()

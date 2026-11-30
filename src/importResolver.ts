@@ -31,6 +31,25 @@ export function extractImportNames(fileData: string): string[] {
 }
 
 /**
+ * Candidate filepaths for an import name, in lookup order: relative to
+ * fromFile (as a path relative to cwd), then the default libs directory.
+ */
+export function getImportCandidatePaths(name: string,
+    environment: NodeScriptEnvironment, fromFile: string): string[] {
+    // Accept both with or without the .cst ending
+    const useName = name.endsWith('.cst') ? name : name + '.cst';
+    const absPath = environment.join(environment.getDirPath(fromFile), useName);
+    const relPath = environment.relative(environment.getCurrentDirectory(), absPath);
+    return [relPath, environment.getRelativeToDefaultLibs(useName)];
+}
+
+/** Name an import binds to: the trimmed import string without a trailing `.cst`. */
+export function getImportBindingName(name: string): string {
+    const trimmed = name.trim();
+    return trimmed.endsWith('.cst') ? trimmed.slice(0, -'.cst'.length) : trimmed;
+}
+
+/**
  * Resolves an import library name to filepath.
  * Searches relative to the current file first, then in the default libs directory.
  * If the import is relative to the current file, then a relative path is 
@@ -41,24 +60,13 @@ async function resolveImportPath(
     name: string,
     environment: NodeScriptEnvironment
 ): Promise<string | null> {
+    const candidates = getImportCandidatePaths(name, environment,
+        environment.getCurrentFile());
 
-    // Accept both with or without the .cst ending
-    let useName = name;
-    if (!name.endsWith('.cst')){
-        useName = name + '.cst';
-    }
-
-    const absPath = environment.getAbsPathRelativeToCurrentFolder(useName);
-    const executionDirectory = environment.getCurrentDirectory();
-    const relPath = environment.relative(executionDirectory, absPath);
-
-    if (await environment.exists(relPath)) {
-        return relPath;
-    }
-
-    const libPath = environment.getRelativeToDefaultLibs(useName);
-    if (await environment.exists(libPath)) {
-        return libPath;
+    for (const candidate of candidates) {
+        if (await environment.exists(candidate)) {
+            return candidate;
+        }
     }
 
     return null;

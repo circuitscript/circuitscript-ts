@@ -35,6 +35,7 @@ import { FrameModifiers } from "../objects/Frame.js";
 import { SymbolValidatorContext } from "../globals.js";
 import { AllPinTypes } from "../objects/PinTypes.js";
 import { assertDefined } from "../utils.js";
+import { getImportBindingName } from "../importResolver.js";
 
 /**
  * @class SymbolValidatorVisitor
@@ -225,7 +226,9 @@ export class SymbolValidatorVisitor extends BaseVisitor {
                 this.getCurrentFile(), this.getExecutor(), id,
                 assertDefined(ctx._libraryName, "Missing library name"));
         } else {
-            this.applyLibraryImports(importedLibrary);
+            this.applyLibraryImports(importedLibrary, handling,
+                getImportBindingName(id),
+                assertDefined(ctx._libraryName, "Missing library name"));
         }
     }
 
@@ -245,8 +248,22 @@ export class SymbolValidatorVisitor extends BaseVisitor {
     /**
      * Add library function imports into the symbolTable based on the import handling.
      * @param library
+     * @param handling Import handling of the current import statement
+     * @param bindingName Name a namespace import binds to
+     * @param token Token of the library name
      */
-    private applyLibraryImports(library: ImportedLibrary): void {
+    private applyLibraryImports(library: ImportedLibrary,
+        handling: ImportFunctionHandling, bindingName: string, token: Token): void {
+        // Namespace imports bind a name (e.g. `lib` for `import "./lib"` + `import "lib"`).
+        if (handling === ImportFunctionHandling.AllWithNamespace
+            && /^[A-Za-z_]\w*$/.test(bindingName)) {
+            const executor = this.getExecutor();
+            if (!this.symbolTable.exists(executor, bindingName)) {
+                this.symbolTable.addVariable(token, this.getCurrentFile(),
+                    executor, bindingName, null);
+            }
+        }
+
         const { importHandlingFlag: importHandling, specifiedImports } = library;
 
         const addedSymbols: [key:string, symbol: SymbolTableItemDefined][] = [];

@@ -22,6 +22,7 @@ import { PinId } from './PinDefinition.js';
 import { NetClass } from './NetClass.js';
 import { NetMap } from './NetMap.js';
 import { Scenario } from './Scenario.js';
+import { SerializedExpression } from '../cache/types.js';
 
 /** 
  * Handler when property key/value pairs are being parsed. This allows validation 
@@ -52,6 +53,9 @@ export class ExecutionScope {
 
     // Libraries are imported files that contain functions, etc.
     libraries: Map<string, ImportedLibrary> = new Map();
+    
+    // Import statements made in this scope, in order (used by the cache IR)
+    importStatements: SerializedExpression[] = [];
 
     blockStack: Map<number, BlockStackEntry> = new Map();
 

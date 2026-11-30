@@ -1,0 +1,4 @@
+print("top-level of lib runs")
+
+def lib_func():
+    return 1

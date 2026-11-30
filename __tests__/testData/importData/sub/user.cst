@@ -1,0 +1,5 @@
+from "../lib" import *
+print("top-level of user runs")
+
+def user_func():
+    return lib_func()

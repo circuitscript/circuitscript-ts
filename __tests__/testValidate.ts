@@ -383,6 +383,16 @@ describe('nested imports', () => {
     });
 });
 
+describe('namespace imports', () => {
+    test.each([
+        ['single spelling', 'import "aliaslib"\nx = aliaslib.lib_func()\n'],
+        ['alias spelling', 'import "./aliaslib"\nimport "aliaslib"\nx = aliaslib.lib_func()\n'],
+        ['.cst spelling', 'import "aliaslib.cst"\nx = aliaslib.lib_func()\n'],
+    ])('namespace binding is defined - %s', async (_description, script) => {
+        expect(await undefinedOf(script)).toEqual([]);
+    });
+});
+
 describe('validation usage tracking', () => {
     const forSample = `from "std" import *
 
