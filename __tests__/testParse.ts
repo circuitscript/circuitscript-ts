@@ -1327,6 +1327,27 @@ add arr[0]
     });
 });
 
+describe('undefined function reference', () => {
+    test.each([
+        ['direct call', 'foo()'],
+        ['method call', 'foo.bar()'],
+        ['nested method call', 'foo.bar.baz()'],
+        ['call on array item', 'foo[0]()'],
+    ])('%s throws function not found', async (_, expression) => {
+        const message = await runScriptExpectError(`${expression}\n`);
+        expect(message).toContain(`Function not found: ${expression}`);
+    });
+
+    test.each([
+        ['property access', 'foo.bar'],
+        ['array access', 'foo[0]'],
+        ['property access after call', 'foo().bar'],
+    ])('%s does not throw', async (_, expression) => {
+        const { hasError } = await runScript(`a = ${expression}\n`);
+        expect(hasError).toBe(false);
+    });
+});
+
 describe('bare at: block tests', () => {
     test('bare at: block with no current component throws', async () => {
         const err = await runScriptExpectErrorObject(`

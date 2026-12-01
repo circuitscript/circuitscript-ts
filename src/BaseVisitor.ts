@@ -567,9 +567,12 @@ export class BaseVisitor extends CircuitScriptParserVisitor<unknown> {
 
         } else {
             // Check if is a function call, then have to say it is undefined
-            if (ctx.trailer().length > 0
-                && ctx.trailer(0) instanceof Call_trailerContext) {
-                this.throwWithContext(ctx, `Function not found: ${ctx.getText()}`);
+            if (ctx.trailer().length > 0) {
+                const trailerLength = ctx.trailer().length;
+                const lastTrailer = ctx.trailer(trailerLength - 1) as TrailerContext;
+                if (lastTrailer.call_trailer()) {
+                    this.throwWithContext(ctx, `Function not found: ${ctx.getText()}`);
+                }
             }
         }
 
