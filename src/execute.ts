@@ -1487,8 +1487,9 @@ export class ExecutionContext {
             } else {
 
                 // Go through all libraries and check if the id matches any
-                // functions within the library.
-                const libraries = Array.from(context.scope.libraries.values());
+                // functions within the library. The order of libraries added
+                // is reversed, so later imports have precedence.
+                const libraries = Array.from(context.scope.libraries.values()).reverse();
                 for (const library of libraries) {
                     if (library.importHandlingFlag === ImportFunctionHandling.AllMergeIntoNamespace ||
                         (library.importHandlingFlag === ImportFunctionHandling.SpecificMergeIntoNamespace

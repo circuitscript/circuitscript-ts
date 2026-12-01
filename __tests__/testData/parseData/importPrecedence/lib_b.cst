@@ -1,0 +1,5 @@
+def shared():
+    return 2
+
+def only_b():
+    return 20

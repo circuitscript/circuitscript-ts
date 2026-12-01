@@ -1468,7 +1468,69 @@ describe('imported file paths', () => {
     });
 });
 
-// This tests that an error is generated at the right position for 
+describe('import function precedence', () => {
+    // shared() returns 1 in lib_a and 2 in lib_b; only_a() = 10, only_b() = 20.
+    const scriptPath = '__tests__/testData/parseData/importPrecedence/main.cst';
+
+    async function run(script: string): Promise<string[]> {
+        const { hasError, visitor } = await runScript(script, scriptPath);
+        expect(hasError).toBe(false);
+        return visitor.printStream;
+    }
+
+    test('later wildcard import overrides earlier one', async () => {
+        expect(await run(`
+from "lib_a" import *
+from "lib_b" import *
+print(shared())
+`)).toStrictEqual(['2']);
+    });
+
+    test('reversed import order picks the other library', async () => {
+        expect(await run(`
+from "lib_b" import *
+from "lib_a" import *
+print(shared())
+`)).toStrictEqual(['1']);
+    });
+
+    test('functions only in the earlier import still resolve', async () => {
+        expect(await run(`
+from "lib_a" import *
+from "lib_b" import *
+print(only_a())
+print(only_b())
+`)).toStrictEqual(['10', '20']);
+    });
+
+    test('later specific import overrides earlier wildcard import', async () => {
+        expect(await run(`
+from "lib_a" import *
+from "lib_b" import shared
+print(shared())
+`)).toStrictEqual(['2']);
+    });
+
+    test('later specific import without the name does not override', async () => {
+        expect(await run(`
+from "lib_a" import shared
+from "lib_b" import only_b
+print(shared())
+`)).toStrictEqual(['1']);
+    });
+
+    test('local definition takes precedence over imports', async () => {
+        expect(await run(`
+from "lib_a" import *
+from "lib_b" import *
+def shared():
+    return 3
+print(shared())
+`)).toStrictEqual(['3']);
+    });
+});
+
+// This tests that an error is generated at the right position for
 // overlapping connections
 `
 from "std" import *

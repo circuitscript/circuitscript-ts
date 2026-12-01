@@ -1,0 +1,5 @@
+def shared():
+    return 1
+
+def only_a():
+    return 10
