@@ -1,0 +1,6 @@
+from "chain_b" import *
+
+a_offset = 1
+
+def a_func():
+    return b_func() + a_offset

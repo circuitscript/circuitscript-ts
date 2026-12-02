@@ -1,0 +1,6 @@
+from "std" import *
+
+lib_res = res(10k)
+
+def comp_func():
+    return 1

@@ -1,0 +1,4 @@
+import "chain_c"
+
+def ns_func():
+    return chain_c.c_func()

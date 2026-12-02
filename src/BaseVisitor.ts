@@ -1560,11 +1560,11 @@ export class BaseVisitor extends CircuitScriptParserVisitor<unknown> {
 
                 // Add all libraries that were imported within the imported libraries itself
                 // Don't overwrite an existing binding of the same name.
-                importedLibrary.context.scope.libraries.forEach((lib, key) => {
-                    if (!scope.libraries.has(key)) {
-                        scope.libraries.set(key, lib);
-                    }
-                });
+                // importedLibrary.context.scope.libraries.forEach((lib, key) => {
+                //     if (!scope.libraries.has(key)) {
+                //         scope.libraries.set(key, lib);
+                //     }
+                // });
 
                 // Merges scope so that any sequences (actions) done in the
                 // import will also be part of the main script.

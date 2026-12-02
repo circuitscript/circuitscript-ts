@@ -184,3 +184,73 @@ describe('import de-duplication by resolved path', () => {
         expect(countPrints(visitor, libMsg)).toBe(1);
     });
 });
+
+describe('library functions resolving their own imports', () => {
+    beforeEach(() => {
+        removeCacheDirs();
+    });
+
+    afterAll(() => {
+        removeCacheDirs();
+    });
+
+    // Second run with the cache enabled replays the libraries from cache.
+    const cacheModes: [string, boolean, number][] = [
+        ['without cache', false, 1],
+        ['with cache', true, 2],
+    ];
+
+    test.each(cacheModes)('1. wildcard imports chained through libraries, %s',
+        async (_label, useCache, runs) => {
+            for (let i = 0; i < runs; i++) {
+                const { hasError, error, visitor } = await runImportScript(
+                    'from "nested/chain_a" import *\nprint(a_func())\n', useCache);
+                expect(error).toBeNull();
+                expect(hasError).toBe(false);
+                expect(visitor.printStream).toEqual(['111']);
+            }
+        });
+
+    test.each(cacheModes)('2. namespace import used inside a library, %s',
+        async (_label, useCache, runs) => {
+            for (let i = 0; i < runs; i++) {
+                const { hasError, error, visitor } = await runImportScript(
+                    'from "nested/ns_user" import *\nprint(ns_func())\n', useCache);
+                expect(error).toBeNull();
+                expect(hasError).toBe(false);
+                expect(visitor.printStream).toEqual(['100']);
+            }
+        });
+
+    test('3. wildcard imports of a library are not visible to the importer', async () => {
+        const { hasError, error, visitor } = await runImportScript(
+            'from "nested/chain_a" import *\nx = b_func()\n');
+        expect(hasError).toBe(true);
+        expect(String(error)).toContain('b_func');
+
+        const libraries = [...visitor.getScope().libraries.keys()];
+        expect(libraries).toEqual(['nested/chain_a']);
+    });
+
+    test('4. namespace imports of a library are not visible to the importer', async () => {
+        const { hasError, error, visitor } = await runImportScript(
+            'from "nested/ns_user" import *\nx = chain_c.c_func()\n');
+        expect(hasError).toBe(true);
+        expect(String(error)).toContain('c_func');
+
+        const libraries = [...visitor.getScope().libraries.keys()];
+        expect(libraries).toEqual(['nested/ns_user']);
+    });
+
+    test('5. library calls do not merge library instances again', async () => {
+        const { hasError, error, visitor } = await runImportScript(
+            'from "nested/comp_lib" import *\nx = comp_func()\ny = comp_func()\n');
+        expect(error).toBeNull();
+        expect(hasError).toBe(false);
+
+        const resistors = visitor.getScope().getInstances()
+            .filter(c => c.instanceName.startsWith('--.[nested/comp_lib].'))
+            .map(c => c.instanceName);
+        expect(resistors).toHaveLength(1);
+    });
+});

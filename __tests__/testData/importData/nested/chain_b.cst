@@ -1,0 +1,4 @@
+from "chain_c" import *
+
+def b_func():
+    return c_func() + 10

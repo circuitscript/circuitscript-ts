@@ -220,6 +220,10 @@ export class ExecutionScope {
         this.variables.forEach((value, key) => {
             scope.variables.set(key, value);
         });
+
+        this.libraries.forEach((value, key) => {
+            scope.libraries.set(key, value);
+        });
     }
 }
 
