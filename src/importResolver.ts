@@ -50,6 +50,15 @@ export function getImportBindingName(name: string): string {
 }
 
 /**
+ * Name a resolved import binds to in the importing scope: the file's basename
+ * without `.cst`, so `./lib`, `lib.cst`, `../lib` and `sub/lib` all bind `lib`.
+ */
+export function getBindingNameForFile(environment: NodeScriptEnvironment,
+    filePath: string): string {
+    return environment.basename(filePath, '.cst');
+}
+
+/**
  * Resolves an import library name to filepath.
  * Searches relative to the current file first, then in the default libs directory.
  * If the import is relative to the current file, then a relative path is 

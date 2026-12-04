@@ -214,8 +214,8 @@ describe('Cache integration: import with cache', () => {
         const scope1 = v1.getScope();
         const scope2 = v2.getScope();
 
-        const lib1 = scope1.libraries.get('lib1');
-        const lib2 = scope2.libraries.get('lib1');
+        const lib1 = scope1.libraries.get('lib1')?.library;
+        const lib2 = scope2.libraries.get('lib1')?.library;
 
         expect(lib1).toBeDefined();
         expect(lib2).toBeDefined();
@@ -278,8 +278,8 @@ describe('Cache integration: import with cache', () => {
         const { hasError: err2, visitor: v2 } = await runImportScript(importScript, scriptPath);
         expect(err2).toBe(false);
 
-        const lib1 = v1.getScope().libraries.get('lib1');
-        const lib2 = v2.getScope().libraries.get('lib1');
+        const lib1 = v1.getScope().libraries.get('lib1')?.library;
+        const lib2 = v2.getScope().libraries.get('lib1')?.library;
 
         const funcNames1 = [...lib1!.context.scope.functions.keys()].sort();
         const funcNames2 = [...lib2!.context.scope.functions.keys()].sort();
@@ -396,8 +396,8 @@ describe('Cache integration: transitive imports (lib2 → lib3)', () => {
         const { hasError: err2, visitor: v2 } = await runImportScript(importScript, scriptPath);
         expect(err2).toBe(false);
 
-        const lib1 = v1.getScope().libraries.get('lib2');
-        const lib2 = v2.getScope().libraries.get('lib2');
+        const lib1 = v1.getScope().libraries.get('lib2')?.library;
+        const lib2 = v2.getScope().libraries.get('lib2')?.library;
 
         expect(lib1).toBeDefined();
         expect(lib2).toBeDefined();
@@ -412,7 +412,7 @@ describe('Cache integration: transitive imports (lib2 → lib3)', () => {
         const { hasError: err1, visitor: v1 } = await runImportScript(importScript, scriptPath);
         expect(err1).toBe(false);
 
-        const lib1 = v1.getScope().libraries.get('lib2');
+        const lib1 = v1.getScope().libraries.get('lib2')?.library;
         expect(lib1).toBeDefined();
         expect([...lib1!.context.scope.functions.keys()]).toContain('--.[lib2].my_comp1');
 
@@ -420,7 +420,7 @@ describe('Cache integration: transitive imports (lib2 → lib3)', () => {
         const { hasError: err2, visitor: v2 } = await runImportScript(importScript, scriptPath);
         expect(err2).toBe(false);
 
-        const lib2 = v2.getScope().libraries.get('lib2');
+        const lib2 = v2.getScope().libraries.get('lib2')?.library;
         expect(lib2).toBeDefined();
         expect([...lib2!.context.scope.functions.keys()]).toContain('--.[lib2].my_comp1');
     });
@@ -476,8 +476,8 @@ describe('Cache integration: transitive imports (lib2 → lib3)', () => {
         const { hasError: err2, visitor: v2 } = await runImportScript(importScript, scriptPath);
         expect(err2).toBe(false);
 
-        const lib1 = v1.getScope().libraries.get('lib2');
-        const lib2 = v2.getScope().libraries.get('lib2');
+        const lib1 = v1.getScope().libraries.get('lib2')?.library;
+        const lib2 = v2.getScope().libraries.get('lib2')?.library;
 
         const funcNames1 = [...lib1!.context.scope.functions.keys()].sort();
         const funcNames2 = [...lib2!.context.scope.functions.keys()].sort();

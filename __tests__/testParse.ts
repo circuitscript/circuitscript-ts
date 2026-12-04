@@ -1528,6 +1528,36 @@ def shared():
 print(shared())
 `)).toStrictEqual(['3']);
     });
+
+    test('re-importing a library moves it after later imports', async () => {
+        expect(await run(`
+import "lib_a"
+from "lib_b" import *
+from "lib_a" import shared
+print(shared())
+print(lib_a.only_a())
+print(only_b())
+`)).toStrictEqual(['1', '10', '20']);
+    });
+
+    // Known limitation: Python would resolve shared() to lib_b here.
+    test('precedence is per library, not per name', async () => {
+        expect(await run(`
+from "lib_a" import shared
+from "lib_b" import *
+from "lib_a" import only_a
+print(shared())
+`)).toStrictEqual(['1']);
+    });
+
+    test('a namespace-only re-import also moves the library', async () => {
+        expect(await run(`
+from "lib_a" import *
+from "lib_b" import *
+import "lib_a"
+print(shared())
+`)).toStrictEqual(['1']);
+    });
 });
 
 // This tests that an error is generated at the right position for

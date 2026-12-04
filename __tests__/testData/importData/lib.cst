@@ -2,3 +2,6 @@ print("top-level of lib runs")
 
 def lib_func():
     return 1
+
+def lib_func2():
+    return 2

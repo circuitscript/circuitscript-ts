@@ -9,7 +9,7 @@ import { ClassComponent } from './ClassComponent.js';
 import { Net } from './Net.js';
 import { CFunction, CFunctionEntry, 
     ComponentPinWireId, 
-    ImportedLibrary, 
+    LibraryBinding, 
     ValueType } from './types.js';
 import { LayoutDirection } from '../globals.js';
 import { BlockTypes } from "./BlockTypes.js";
@@ -51,8 +51,10 @@ export class ExecutionScope {
 
     variables: Map<string, ValueType | ClassComponent> = new Map();
 
-    // Libraries are imported files that contain functions, etc.
-    libraries: Map<string, ImportedLibrary> = new Map();
+    /* One binding per library, recording how this scope imports it. Keyed by
+       the file's basename, or by its file path when another library holds
+       that name. */
+    libraries: Map<string, LibraryBinding> = new Map();
     
     // Import statements made in this scope, in order (used by the cache IR)
     importStatements: SerializedExpression[] = [];
@@ -221,6 +223,7 @@ export class ExecutionScope {
             scope.variables.set(key, value);
         });
 
+        // Shared by reference: the target context never runs imports.
         this.libraries.forEach((value, key) => {
             scope.libraries.set(key, value);
         });

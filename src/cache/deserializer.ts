@@ -6,7 +6,7 @@
  */
 
 import { ExecutionContext } from '../execute.js';
-import { ImportedLibrary, ImportFunctionHandling } from '../objects/types.js';
+import { ImportedLibrary } from '../objects/types.js';
 import { ImportFileResult } from '../BaseVisitor.js';
 import { LibraryCacheIR } from './types.js';
 
@@ -17,8 +17,6 @@ import { LibraryCacheIR } from './types.js';
  * @param name          - Library name (import identifier, no extension)
  * @param libraryNamespace  - Namespace string for the library
  * @param filePathUsed  - Absolute file path of the library file
- * @param importHandling    - How functions are imported
- * @param specificImports   - Specific functions to import, if any
  * @param importContext     - The ExecutionContext created for this import
  * @param parseAndVisit     - Callback that runs lex+parse+visit on text and
  *                            fills importContext.scope with the parsed functions
@@ -28,8 +26,6 @@ export function deserializeLibraryScope(
     name: string,
     libraryNamespace: string,
     filePathUsed: string,
-    importHandling: ImportFunctionHandling,
-    specificImports: string[],
     importContext: ExecutionContext,
     parseAndVisit: (miniScript: string, lineOffset: number) => ImportFileResult,
 
@@ -46,8 +42,6 @@ export function deserializeLibraryScope(
         filePathUsed,
         null, null,
         importContext,
-        importHandling,
-        specificImports,
         libraryFileHash
     );
 

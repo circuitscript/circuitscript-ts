@@ -25,7 +25,6 @@ import { AnyReference, CFunction, CFunctionEntry, CFunctionResult, CallableParam
     ComponentUnitDefinition, 
     DeclaredReference, 
     Direction,
-    ImportFunctionHandling,
     ImportedLibrary} from './objects/types.js';
 import { Wire, WireSegment } from './objects/Wire.js';
 import { Logger } from './logger.js';
@@ -1413,8 +1412,9 @@ export class ExecutionContext {
     }
 
     /**
-     * Resolves a variable, component instance, or function by searching through the execution stack.
-     * Searches from most recent to oldest execution context until a match is found.
+     * Resolves a variable, component instance, or function by searching through
+     * the execution stack. Searches from most recent to oldest execution 
+     * context until a match is found.
      */
     resolveVariable(executionStack: ExecutionContext[], idName: string, 
         trailers:string[] = []): AnyReference {
@@ -1426,15 +1426,10 @@ export class ExecutionContext {
             const context = reversed[i];
 
             // Check if the idName is a library name
-            let isLibrary = false;
-            if (context.scope.libraries.has(idName)) {
-                const library = getOrThrow(context.scope.libraries, idName, "library");
-                if (library.importHandlingFlag === ImportFunctionHandling.AllWithNamespace) {
-                    // Only if this flag is set, then allow using the
-                    // library/namespace.
-                    isLibrary = true;
-                }
-            }
+            const binding = context.scope.libraries.get(idName);
+            
+            const isLibrary = binding !== undefined 
+                && binding.namespaceImport;
 
             let isVariable = context.scope.variables.has(idName);
 
@@ -1442,26 +1437,35 @@ export class ExecutionContext {
             // format of instances
             let isComponentInstance = context.scope.instances.has(idName);
 
-            if (isLibrary || isVariable || isComponentInstance) {                    
+            const functionPath = `${context.namespace}${idName}`;
+            const functionExists = context.hasFunction(functionPath);
 
-                const scopeList = 
-                    isLibrary ? context.scope.libraries :
-                    (isVariable ? context.scope.variables : context.scope.instances);
+            if (isLibrary || isVariable || isComponentInstance || functionExists) {
+                let useValue: any = null;
+                let referenceType: ReferenceTypes = ReferenceTypes.unknown;
 
-                const useValue = scopeList.get(idName);
-                
-                if (!isComponentInstance && (useValue instanceof ClassComponent)){
+                if (!isComponentInstance && (useValue instanceof ClassComponent)) {
                     isComponentInstance = true;
                     isVariable = false;
                 }
 
-                const referenceType = 
-                    isLibrary ? ReferenceTypes.library :
-                    (isVariable ? ReferenceTypes.variable: ReferenceTypes.instance);
-                    
+                if (isVariable) {
+                    useValue = context.scope.variables.get(idName);
+                    referenceType = ReferenceTypes.variable;
+                } else if (isComponentInstance) {
+                    useValue = context.scope.instances.get(idName);
+                    referenceType = ReferenceTypes.instance;
+                } else if (functionExists) {
+                    useValue = context.getFunction(functionPath);
+                    referenceType = ReferenceTypes.function;
+                } else if (isLibrary) {
+                    useValue = binding!.library;
+                    referenceType = ReferenceTypes.library;
+                }
+
                 const tmpReference = this.resolveTrailers(
                     referenceType,
-                    useValue, 
+                    useValue,
                     trailers
                 );
 
@@ -1475,41 +1479,11 @@ export class ExecutionContext {
                 });
             }
 
-            const functionPath = `${context.namespace}${idName}`;
-            if (context.hasFunction(functionPath)) {
-                return new DeclaredReference({
-                    found: true,
-                    value: context.getFunction(functionPath),
-                    type: ReferenceTypes.function,
-                    name: idName,
-                });
-
-            } else {
-
-                // Go through all libraries and check if the id matches any
-                // functions within the library. The order of libraries added
-                // is reversed, so later imports have precedence.
-                const libraries = Array.from(context.scope.libraries.values()).reverse();
-                for (const library of libraries) {
-                    if (library.importHandlingFlag === ImportFunctionHandling.AllMergeIntoNamespace ||
-                        (library.importHandlingFlag === ImportFunctionHandling.SpecificMergeIntoNamespace
-                            && library.specifiedImports.indexOf(idName) !== -1)
-                    ) {
-                        const { context: libraryContext } = library;
-                        const functionPath = `${libraryContext.namespace}${idName}`;
-                        if (libraryContext.hasFunction(functionPath)) {
-                            return new DeclaredReference({
-                                found: true,
-                                rootValue: library,
-                                value: libraryContext.getFunction(functionPath),
-                                type: ReferenceTypes.function,
-                                name: idName,
-                                trailerIndex: 1,
-                                trailers: [idName],
-                            });
-                        }
-                    }
-                }
+            // Check functions merged in by `from ... import`; later
+            // imports have precedence.
+            const merged = this.findLibrarySpecifiedSymbol(context, idName);
+            if (merged !== null) {
+                return merged;
             }
         }
 
@@ -1517,6 +1491,35 @@ export class ExecutionContext {
             found: false,
             name: idName,
         });
+    }
+
+    /**
+     * Finds `idName` among the functions/symbols merged into `context` by
+     * `from ... import`. Later imports win.
+     */
+    private findLibrarySpecifiedSymbol(context: ExecutionContext,
+        idName: string): DeclaredReference | null {
+        const bindings = Array.from(context.scope.libraries.values()).reverse();
+        for (const binding of bindings) {
+            if (!binding.specifiesName(idName)) {
+                continue;
+            }
+            const { library } = binding;
+            const { context: libraryContext } = library;
+            const functionPath = `${libraryContext.namespace}${idName}`;
+            if (libraryContext.hasFunction(functionPath)) {
+                return new DeclaredReference({
+                    found: true,
+                    rootValue: library,
+                    value: libraryContext.getFunction(functionPath),
+                    type: ReferenceTypes.function,
+                    name: idName,
+                    trailerIndex: 1,
+                    trailers: [idName],
+                });
+            }
+        }
+        return null;
     }
 
     /**

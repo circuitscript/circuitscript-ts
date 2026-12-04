@@ -1,0 +1,4 @@
+import "../selflib"
+
+def selflib_user_func():
+    return selflib.other()

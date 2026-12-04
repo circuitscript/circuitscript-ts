@@ -1,0 +1,5 @@
+import "lib"
+print("top-level of ns_lib_user runs")
+
+def ns_lib_user_func():
+    return lib.lib_func()

@@ -318,8 +318,6 @@ export class ImportedLibrary {
 
     context: ExecutionContext;
 
-    importHandlingFlag: ImportFunctionHandling;
-    specifiedImports: string[];
     libraryNamespace: string;
     libraryFilePath: string;
 
@@ -353,7 +351,6 @@ export class ImportedLibrary {
         libraryFilePath: string,
         tree: ScriptContext, tokens: CommonTokenStream,
         context: ExecutionContext,
-        flag: ImportFunctionHandling, specifiedImports: string[],
         fileHash: string, importStatement: SerializedExpression) {
 
         this.libraryName = libraryName;
@@ -364,14 +361,19 @@ export class ImportedLibrary {
         this.tokens = tokens;
 
         this.context = context;
-        this.importHandlingFlag = flag;
-
-        this.specifiedImports = specifiedImports;
 
         this.fileHash = fileHash;
         this.importStatement = importStatement;
     }
     
+    /** Names of the functions defined in the library, without namespace. */
+    getFunctionNames(): string[] {
+        const { namespace } = this.context;
+        return [...this.context.scope.functions.keys()]
+            .filter(path => path.startsWith(namespace))
+            .map(path => path.slice(namespace.length));
+    }
+
     addRefdesModifications(mods: Map<ParserRuleContext, RefdesModification>): void {
         for (const [ctx, modification] of mods) {
             this.refdesAnnotations.set(ctx, modification);
@@ -380,16 +382,59 @@ export class ImportedLibrary {
 }
 
 /**
+ * How one scope imports one library. The library itself is loaded once
+ * per run; each importing scope keeps its own binding.
+ */
+export class LibraryBinding {
+    library: ImportedLibrary;
+
+    // True once this scope has run `import "lib"`.
+    namespaceImport = false;
+
+    // True once this scope has run `from "lib" import *`.
+    wildcardImport = false;
+
+    // Names from `from "lib" import a, b`; ignored when wildcardImport is true.
+    specifiedImports: string[] = [];
+
+    constructor(library: ImportedLibrary) {
+        this.library = library;
+    }
+
+    /** Records one import statement's style; styles accumulate. */
+    addImport(handling: ImportFunctionHandling, names: string[] = []): void {
+        if (handling === ImportFunctionHandling.NamespaceImport) {
+            this.namespaceImport = true;
+        } else if (handling === ImportFunctionHandling.WildCardImport) {
+            this.wildcardImport = true;
+            this.specifiedImports = [];
+        } else if (!this.wildcardImport) {
+            for (const name of names) {
+                if (!this.specifiedImports.includes(name)) {
+                    this.specifiedImports.push(name);
+                }
+            }
+        }
+    }
+
+    /** True if `name` symbol is reachable without the library namespace. */
+    specifiesName(name: string): boolean {
+        return this.wildcardImport || this.specifiedImports.includes(name);
+    }
+}
+
+/**
  * Determines handling of functions within the import/library.
  */
 export enum ImportFunctionHandling {
     // Library namespace is needed to reference the function.
-    AllWithNamespace = 'all-with-namespace',
+    NamespaceImport = 'namespace-import',
 
     // Library namespace is no longer needed to reference the function. Function
     // should be in the current namespace.
-    AllMergeIntoNamespace = 'all-merge-into-namespace',
-    SpecificMergeIntoNamespace = 'specific-merge-into-namespace',
+    WildCardImport = 'wildcard-import',
+    
+    SpecificImport = 'specific-import',
 }
 
 /** Defines the properties for a given component unit */

@@ -34,6 +34,7 @@ import { CallableParameter as CallableArgument, ComplexType,
     FunctionDefinedParameter as FunctionDefinedArgument, AnyReference, UndeclaredReference, 
     ValueType,
     ImportedLibrary,
+    LibraryBinding,
     NewContextOptions,
     ImportFunctionHandling as ImportFunctionHandling,
     ComponentPinNetPair,
@@ -52,7 +53,7 @@ import { computeContentHash } from './cache/hash.js';
 import { readCache, writeCache } from './cache/storage.js';
 import { serializeLibraryScope } from './cache/serializer.js';
 import { deserializeLibraryScope } from './cache/deserializer.js';
-import { getImportBindingName, getImportCandidatePaths, resolveAllImportFilepaths } from './importResolver.js';
+import { getBindingNameForFile, getImportBindingName, getImportCandidatePaths, resolveAllImportFilepaths } from './importResolver.js';
 import { SerializedExpression } from './cache/types.js';
 import { Frame } from './objects/Frame.js';
 import { Wire } from './objects/Wire.js';
@@ -395,13 +396,13 @@ export class BaseVisitor extends CircuitScriptParserVisitor<unknown> {
     }
 
     visitImport_simple = (ctx: Import_simpleContext): void => {
-        this.importCommon(ctx, ImportFunctionHandling.AllWithNamespace);
+        this.importCommon(ctx, ImportFunctionHandling.NamespaceImport);
     }
 
     visitImport_specific_or_all = (ctx: Import_specific_or_allContext): void => {
-        let importType = ImportFunctionHandling.SpecificMergeIntoNamespace;
+        let importType = ImportFunctionHandling.SpecificImport;
         if (ctx._all){
-            importType = ImportFunctionHandling.AllMergeIntoNamespace
+            importType = ImportFunctionHandling.WildCardImport
         }
 
         this.importCommon(ctx, importType);
@@ -438,9 +439,14 @@ export class BaseVisitor extends CircuitScriptParserVisitor<unknown> {
         let currentReference: AnyReference;
 
         this.log('resolve variable ctx: ' + ctx.getText(), 'atomId', atomId);
+        // `foo.bar` keeps the namespace; `foo()` or `foo` may be a merged function `foo`.
+        // const isMemberAccess = ctx.trailer(0)?.non_call_trailer()?.ID() != null;
         currentReference = executor.resolveVariable(
-            this.executionStack, atomId);
-        this.log('reference:', currentReference.name, 'found:', currentReference.found);
+            this.executionStack, atomId, []);
+
+        this.log('reference:', currentReference.name, 
+            'found:', currentReference.found, 
+            'type:', currentReference?.type);
 
         currentReference = this.resolveTrailersForReference(currentReference, 
             passedNetNamespace, fullComponentNamespace, ctx);
@@ -547,6 +553,17 @@ export class BaseVisitor extends CircuitScriptParserVisitor<unknown> {
 
         if (reference !== undefined && reference.found) {
             ctx.trailer().forEach(ctxTrailer => {
+
+                // If the reference type is function and the trailer is
+                // a non callable trailer,  throw an error.
+                if (reference
+                    && reference.found
+                    && reference.type === ReferenceTypes.function
+                    && ctxTrailer.non_call_trailer() !== null
+                ) {
+                    this.throwWithContext(ctx, 'Invalid attribute access on a function');
+                }
+
                 this.setResult(ctxTrailer, {
                     reference,
                     fullComponentNamespace,
@@ -934,7 +951,7 @@ export class BaseVisitor extends CircuitScriptParserVisitor<unknown> {
             this.functionCallCtx = ctx;
 
             if (currentReference.type !== ReferenceTypes.function) {
-                this.throwWithContext(ctx, 'Invalid function');
+                this.throwWithContext(ctx, `Invalid function, type is ${currentReference.type}`);
             }
 
             const [, functionResult] =
@@ -1353,6 +1370,69 @@ export class BaseVisitor extends CircuitScriptParserVisitor<unknown> {
         }
     }
 
+    /*
+     * Records one import statement in the current scope's binding for the
+     * library. A scope has one binding per library, keyed by the name the
+     * file binds (its basename). The binding is moved to the end of the map,
+     * so the latest statement wins in resolveVariable's reversed lookup.
+     *
+     * As in Python, the statement that binds a name last owns it:
+     * - A namespace import takes the name from another library with the same
+     *   basename; that library's binding moves to its file path key and keeps
+     *   its `from` imports.
+     * - A `from` import of name N hides a namespace bound to N.
+     */
+    private bindImport(library: ImportedLibrary,
+        handling: ImportFunctionHandling, names: string[]): void {
+        const { libraries } = this.getScope();
+        const bindingName = getBindingNameForFile(this.environment,
+            library.libraryFilePath);
+
+        let binding: LibraryBinding | undefined;
+        for (const [key, item] of libraries) {
+            if (item.library === library) {
+                binding = item;
+                libraries.delete(key);
+                break;
+            }
+        }
+        binding ??= new LibraryBinding(library);
+        binding.addImport(handling, names);
+
+        let key = bindingName;
+        const holder = libraries.get(bindingName);
+        if (holder !== undefined) {
+            if (handling === ImportFunctionHandling.NamespaceImport) {
+                holder.namespaceImport = false;
+                this.renameLibraryKey(bindingName, holder.library.libraryFilePath);
+            } else {
+                key = library.libraryFilePath;
+            }
+        }
+        libraries.set(key, binding);
+
+        if (handling !== ImportFunctionHandling.NamespaceImport) {
+            const importedNames = handling === ImportFunctionHandling.WildCardImport
+                ? library.getFunctionNames() : names;
+            for (const importedName of importedNames) {
+                const namespaceBinding = libraries.get(importedName);
+                if (namespaceBinding !== undefined) {
+                    namespaceBinding.namespaceImport = false;
+                }
+            }
+        }
+    }
+
+    /** Renames a key in the current scope's libraries, keeping map order. */
+    private renameLibraryKey(from: string, to: string): void {
+        const { libraries } = this.getScope();
+        const entries = [...libraries];
+        libraries.clear();
+        for (const [key, binding] of entries) {
+            libraries.set(key === from ? to : key, binding);
+        }
+    }
+
     protected handleImportFile(name: string, 
         importHandling: ImportFunctionHandling,
         throwErrors = true, ctx: ParserRuleContext | null = null, 
@@ -1360,8 +1440,9 @@ export class BaseVisitor extends CircuitScriptParserVisitor<unknown> {
 
         name = name.trim();
 
-        // Binding key, namespace and libraryName; `name` stays as written for
-        // path lookup and error messages.
+        // Namespace and libraryName; `name` stays as written for path lookup
+        // and error messages. The scope binding name comes from the resolved
+        // file (see bindImport).
         const libName = getImportBindingName(name);
         const fromFile = this.filePathStack.length > 0
             ? this.getCurrentFile() : this.environment.getCurrentFile();
@@ -1395,45 +1476,9 @@ export class BaseVisitor extends CircuitScriptParserVisitor<unknown> {
         }
 
         if (importAlready) {
-            const { importedLibrary: tmpImportedLibrary } = importAlready;
-
-            const alreadyImportedFlag = tmpImportedLibrary.importHandlingFlag;
-            const isMergedNamespace = alreadyImportedFlag === ImportFunctionHandling.AllMergeIntoNamespace
-                || alreadyImportedFlag === ImportFunctionHandling.SpecificMergeIntoNamespace;
-            
-            const invalidImportCondition1 =
-                alreadyImportedFlag === ImportFunctionHandling.AllWithNamespace &&
-                importHandling !== ImportFunctionHandling.AllWithNamespace;
-
-            const invalidImportCondition2 = 
-                alreadyImportedFlag !== ImportFunctionHandling.AllWithNamespace &&
-                importHandling === ImportFunctionHandling.AllWithNamespace;
-
-            if (invalidImportCondition1 || invalidImportCondition2){
-                throw new RuntimeExecutionError(`Namespace import and wildcard/specific imports cannot be mixed: ${name}`, ctx);
-            }
-
-            if (isMergedNamespace) {
-                // Combined the specific imports
-                if (alreadyImportedFlag === ImportFunctionHandling.AllMergeIntoNamespace) {
-                    // Do nothing, because all already merged into the namespace
-                } else if (alreadyImportedFlag === ImportFunctionHandling.SpecificMergeIntoNamespace && importHandling === ImportFunctionHandling.AllMergeIntoNamespace) {
-                    // The incoming import is to merge all, so update the library to merge all instead.
-                    tmpImportedLibrary.specifiedImports = [];
-                    tmpImportedLibrary.importHandlingFlag = ImportFunctionHandling.AllMergeIntoNamespace;
-                    
-                } else if (alreadyImportedFlag === ImportFunctionHandling.SpecificMergeIntoNamespace && importHandling === ImportFunctionHandling.SpecificMergeIntoNamespace) {
-                    // Combine both specific impors together
-                    tmpImportedLibrary.specifiedImports.push(
-                        ...specificImports
-                    )
-                }
-            }
-
-            // Bind this spelling too, e.g. `lib` after `import "./lib"`.
-            const scope = this.getScope();
-            if (!scope.libraries.has(libName)) {
-                scope.libraries.set(libName, importAlready.importedLibrary);
+            // Unset when the earlier import failed.
+            if (importAlready.importedLibrary !== undefined) {
+                this.bindImport(importAlready.importedLibrary, importHandling, specificImports);
             }
 
             return importAlready;
@@ -1495,8 +1540,6 @@ export class BaseVisitor extends CircuitScriptParserVisitor<unknown> {
                                 libName,
                                 libraryNamespace,
                                 filePathUsed,
-                                importHandling,
-                                specificImports,
                                 importContext,
                                 parseAndVisit,
                                 
@@ -1536,7 +1579,7 @@ export class BaseVisitor extends CircuitScriptParserVisitor<unknown> {
                         libraryNamespace,
                         filePathUsed,
                         importResult.tree, importResult.tokens,
-                        importContext, importHandling, specificImports, 
+                        importContext,
                         contentHash, importStatement);
 
                     importedLibrary.parseError = hasError || hasParseError;
@@ -1553,18 +1596,8 @@ export class BaseVisitor extends CircuitScriptParserVisitor<unknown> {
                     this.log('specific import: ' + specificImports.join(', '));
                 }
 
-                const scope = this.getScope();
-
                 // Add the imported library into the scope.
-                scope.libraries.set(libName, importedLibrary);
-
-                // Add all libraries that were imported within the imported libraries itself
-                // Don't overwrite an existing binding of the same name.
-                // importedLibrary.context.scope.libraries.forEach((lib, key) => {
-                //     if (!scope.libraries.has(key)) {
-                //         scope.libraries.set(key, lib);
-                //     }
-                // });
+                this.bindImport(importedLibrary, importHandling, specificImports);
 
                 // Merges scope so that any sequences (actions) done in the
                 // import will also be part of the main script.

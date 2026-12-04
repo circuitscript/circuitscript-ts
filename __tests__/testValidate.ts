@@ -3,8 +3,8 @@ import { expectJsonOutput, runScript, runScriptExpectError, testValidateScript }
 
 const mainPath = '__tests__/testData/validationData/';
 
-async function undefinedOf(script: string): Promise<string[]> {
-    const visitor = await testValidateScript(script);
+async function undefinedOf(script: string, scriptPath?: string): Promise<string[]> {
+    const visitor = await testValidateScript(script, scriptPath);
     return [...visitor.symbolTable.getSymbols()]
         .filter(([, value]) => value.type === 'undefined')
         .map(([key]) => key);
@@ -388,8 +388,44 @@ describe('namespace imports', () => {
         ['single spelling', 'import "aliaslib"\nx = aliaslib.lib_func()\n'],
         ['alias spelling', 'import "./aliaslib"\nimport "aliaslib"\nx = aliaslib.lib_func()\n'],
         ['.cst spelling', 'import "aliaslib.cst"\nx = aliaslib.lib_func()\n'],
+        ['namespace then specific', 'import "aliaslib"\nfrom "aliaslib" import lib_func\nx = aliaslib.lib_func()\ny = lib_func()\n'],
+        ['specific then namespace', 'from "aliaslib" import lib_func\nimport "aliaslib"\nx = aliaslib.lib_func()\ny = lib_func()\n'],
+        ['wildcard then namespace', 'from "aliaslib" import *\nimport "aliaslib"\nx = aliaslib.lib_func()\ny = lib_func()\n'],
     ])('namespace binding is defined - %s', async (_description, script) => {
         expect(await undefinedOf(script)).toEqual([]);
+    });
+});
+
+describe('mixed imports with nested files', () => {
+    // Same fixtures as testImport.ts; the path only sets the current file.
+    const importScriptPath = '__tests__/testData/importData/main.cst';
+
+    const cases: [string, string, string[]][] = [
+        ['nested wildcard does not merge into a namespace import',
+            'import "lib"\nfrom "sub/user" import *\nx = lib.lib_func()\ny = user_func()\nz = lib_func()\n',
+            ['--.lib_func']],
+        ['nested wildcard does not widen a specific import',
+            'from "lib" import lib_func\nfrom "sub/user" import *\nx = lib_func()\ny = lib_func2()\n',
+            ['--.lib_func2']],
+        ['nested namespace import does not shadow a variable',
+            'from "lib" import *\nfrom "ns_lib_user" import *\nlib = 5\nx = lib\ny = ns_lib_user_func()\n',
+            []],
+        ['function named after its library, namespace first',
+            'import "selflib"\nfrom "selflib" import selflib\nx = selflib()\n',
+            []],
+        ['function named after its library, specific first',
+            'from "selflib" import selflib\nimport "selflib"\ny = selflib.other()\n',
+            []],
+        ['another spelling binds the basename',
+            'import "./selflib"\nx = selflib.other()\n',
+            []],
+        ['a nested path binds its basename',
+            'import "sub/user"\nx = user.user_func()\n',
+            []],
+    ];
+
+    test.each(cases)('%s', async (_description, script, expected) => {
+        expect(await undefinedOf(script, importScriptPath)).toEqual(expected);
     });
 });
 

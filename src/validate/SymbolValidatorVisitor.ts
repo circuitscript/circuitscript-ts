@@ -35,7 +35,7 @@ import { FrameModifiers } from "../objects/Frame.js";
 import { SymbolValidatorContext } from "../globals.js";
 import { AllPinTypes } from "../objects/PinTypes.js";
 import { assertDefined } from "../utils.js";
-import { getImportBindingName } from "../importResolver.js";
+import { getBindingNameForFile } from "../importResolver.js";
 
 /**
  * @class SymbolValidatorVisitor
@@ -227,19 +227,20 @@ export class SymbolValidatorVisitor extends BaseVisitor {
                 assertDefined(ctx._libraryName, "Missing library name"));
         } else {
             this.applyLibraryImports(importedLibrary, handling,
-                getImportBindingName(id),
+                specifiedImports,
+                getBindingNameForFile(this.environment, importedLibrary.libraryFilePath),
                 assertDefined(ctx._libraryName, "Missing library name"));
         }
     }
 
     visitImport_simple = (ctx: Import_simpleContext): void => {
-        this.importCommon(ctx, ImportFunctionHandling.AllWithNamespace);
+        this.importCommon(ctx, ImportFunctionHandling.NamespaceImport);
     }
     
     visitImport_specific_or_all = (ctx: Import_specific_or_allContext): void => {
-        let importType = ImportFunctionHandling.SpecificMergeIntoNamespace;
+        let importType = ImportFunctionHandling.SpecificImport;
         if (ctx._all){
-            importType = ImportFunctionHandling.AllMergeIntoNamespace
+            importType = ImportFunctionHandling.WildCardImport
         }
 
         this.importCommon(ctx, importType);
@@ -249,26 +250,30 @@ export class SymbolValidatorVisitor extends BaseVisitor {
      * Add library function imports into the symbolTable based on the import handling.
      * @param library
      * @param handling Import handling of the current import statement
+     * @param names Names listed by a specific import statement
      * @param bindingName Name a namespace import binds to
      * @param token Token of the library name
+     *
+     * Each statement adds only the names it binds, overwriting earlier
+     * symbols of the same name, so the last statement wins as at runtime.
      */
     private applyLibraryImports(library: ImportedLibrary,
-        handling: ImportFunctionHandling, bindingName: string, token: Token): void {
-        // Namespace imports bind a name (e.g. `lib` for `import "./lib"` + `import "lib"`).
-        if (handling === ImportFunctionHandling.AllWithNamespace
-            && /^[A-Za-z_]\w*$/.test(bindingName)) {
-            const executor = this.getExecutor();
-            if (!this.symbolTable.exists(executor, bindingName)) {
+        handling: ImportFunctionHandling, names: string[],
+        bindingName: string, token: Token): void {
+        const executor = this.getExecutor();
+
+        // Namespace imports bind the file's basename (`lib` for `./lib`, `sub/lib`).
+        if (handling === ImportFunctionHandling.NamespaceImport) {
+            if (/^[A-Za-z_]\w*$/.test(bindingName)
+                && !(this.symbolTable.exists(executor, bindingName)
+                    && this.symbolTable.get(executor, bindingName).type === ParseSymbolType.Variable)) {
                 this.symbolTable.addVariable(token, this.getCurrentFile(),
                     executor, bindingName, null);
             }
+            return;
         }
 
-        const { importHandlingFlag: importHandling, specifiedImports } = library;
-
         const addedSymbols: [key:string, symbol: SymbolTableItemDefined][] = [];
-
-        const executor = this.getExecutor();
 
         const symbolTable = this.symbolTable.getSymbols();
         symbolTable.forEach((value, _key) => {
@@ -277,11 +282,9 @@ export class SymbolValidatorVisitor extends BaseVisitor {
                 // The symbol is part of the library
                 if (definedSymbol.fileName === library.libraryFilePath) {
 
-                    const addSymbolToNamespace = importHandling === ImportFunctionHandling.AllMergeIntoNamespace
-                        || (
-                            importHandling === ImportFunctionHandling.SpecificMergeIntoNamespace
-                            && specifiedImports.indexOf(definedSymbol.id) !== -1
-                        );
+                    const addSymbolToNamespace =
+                        handling === ImportFunctionHandling.WildCardImport
+                        || names.includes(definedSymbol.id);
 
                     if (addSymbolToNamespace) {
                         const funcPath = `${executor.namespace}${definedSymbol.id}`;
