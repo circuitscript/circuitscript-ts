@@ -221,8 +221,17 @@ export class ComponentAnnotater {
         instance: ClassComponent, usePrefix: string,
         useComponentType: string | null): RefDes {
 
-        // Generate base refdes        
-        if (!this.ctxRefdes.has(ctx)){
+        if (!this.ctxRefdes.has(ctx) && instance.placeHolderRefDes) {
+            // Use the placeholder base (U3_ -> U3), as indexed mode does.
+            const base = instance.placeHolderRefDes.base();
+            if (!this.placeholderCtx.has(base.toString())) {
+                this.reservePlaceholder(base, instance);
+            }
+            this.ctxRefdes.set(ctx, base);
+            this.log(`base refdes from placeholder: ${base.toString()}`);
+
+        } else if (!this.ctxRefdes.has(ctx)){
+            // Generate base refdes
             // If this context has not been assigned a refdes base yet. (R11, etc.)
 
             this.log(`creating base refdes for ctx`);
@@ -418,7 +427,7 @@ export class ComponentAnnotater {
     /** Reserves the base name of an indexed placeholder (e.g. R5_ -> R5) */
     reservePlaceholder(baseRefdes: RefDes, instance: ClassComponent): void {
         const base = baseRefdes.toString();
-        const firstReferenceCtx = instance.getFirstCtxReference() as CtxReference;
+        const firstReferenceCtx = instance.getFirstCtxReference(true) as CtxReference;
         const ctx = firstReferenceCtx.ctx;
         const loc = this.describeLocation(instance);
 

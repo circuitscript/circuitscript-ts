@@ -238,7 +238,7 @@ tmp_block_2()
         expect(findItem(instances, 'res', 'R2_2', 'numeric:10k')).not.toBeNull();
     });
 
-    const getRefdes = (instances: Map<string, ClassComponent>, type: string) =>
+    const getRefdes = (instances: Map<string, ClassComponent>, type: string | null) =>
         [...instances.values()].filter(i => i.typeProp === type)
             .map(i => i.getRefDesString() as string).sort();
 
@@ -559,6 +559,67 @@ for i in range(0, 2):
 `);
             expect(hasError).toEqual(false);
             expect(getRefdes(visitor.dumpInstances(), 'res')).toEqual(['R1_1', 'R1_2', 'R40_1', 'R40_2']);
+        });
+
+        const tmpComponent = `
+def tmp():
+    return create component:
+        pins: 3
+`;
+
+        test.each([
+            [RefdesAssignmentMode.Indexed, true, ['U3']],
+            [RefdesAssignmentMode.Indexed, false, ['U3_1']],
+            [RefdesAssignmentMode.IndexedFlat, true, ['U3']],
+            [RefdesAssignmentMode.IndexedFlat, false, ['U3_1']],
+        ])('placeholder on "at a = comp():" in a function (%s, simplify %s)', async (refdesMode, simplifyRefdes, expected) => {
+            const { hasError, visitor } = await runScript(head + tmpComponent + `
+def inner():
+    at a = tmp():   #= U3_
+        wire down 100
+
+inner()
+`, undefined, { refdesMode, simplifyRefdes });
+            expect(hasError).toEqual(false);
+            expect(getRefdes(visitor.dumpInstances(), null)).toEqual(expected);
+        });
+
+        test('placeholder on "at a = comp():" in a function called twice', async () => {
+            const { hasError, visitor } = await flat(tmpComponent + `
+def inner():
+    at a = tmp():   #= U3_
+        wire down 100
+
+inner()
+inner()
+`);
+            expect(hasError).toEqual(false);
+            expect(getRefdes(visitor.dumpInstances(), null)).toEqual(['U3_1', 'U3_2']);
+        });
+
+        test('placeholder on "add x" for a component assigned earlier in the loop', async () => {
+            const { hasError, visitor } = await flat(`
+for i in range(0, 2):
+    x = res(10k)
+    branch:
+        add x #= R5_
+`);
+            expect(hasError).toEqual(false);
+            expect(getRefdes(visitor.dumpInstances(), 'res')).toEqual(['R5_1', 'R5_2']);
+        });
+
+        test('placeholder on "add x" does not shift the next site', async () => {
+            const { hasError, visitor } = await flat(`
+for i in range(0, 2):
+    x = res(10k)
+    branch:
+        add x #= R5_
+for i in range(0, 2):
+    branch:
+        add res(10k)
+`);
+            expect(hasError).toEqual(false);
+            expect(getRefdes(visitor.dumpInstances(), 'res')).toEqual(['R1_1', 'R1_2', 'R5_1', 'R5_2']);
         });
 
         test('same placeholder at two sites is an error in flat and indexed', async () => {
