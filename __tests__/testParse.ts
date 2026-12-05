@@ -622,7 +622,7 @@ for i in range(0, 2):
             expect(getRefdes(visitor.dumpInstances(), 'res')).toEqual(['R1_1', 'R1_2', 'R5_1', 'R5_2']);
         });
 
-        test('same placeholder at two sites is an error in flat and indexed', async () => {
+        test('same placeholder at two sites warns in flat and indexed', async () => {
             const body = `
 for i in range(0, 2):
     branch:
@@ -631,10 +631,17 @@ for i in range(0, 2):
     branch:
         add res(10k) #= R32_
 `;
-            await expect(flat(body)).rejects.toThrow(/Placeholder/);
-
-            await expect(runScript(head + body, undefined, { refdesMode: RefdesAssignmentMode.Indexed }))
-                .rejects.toThrow(/Placeholder/);
+            const runs = [
+                await flat(body),
+                await runScript(head + body, undefined, { refdesMode: RefdesAssignmentMode.Indexed }),
+            ];
+            for (const { hasError, visitor } of runs) {
+                expect(hasError).toEqual(false);
+                expect(visitor.getWarnings().map(w => w.message)).toContainEqual(
+                    expect.stringMatching(/Placeholder 'R32_' is used at/));
+                expect(getRefdes(visitor.dumpInstances(), 'res'))
+                    .toEqual(['R1_1', 'R1_2', 'R32_1', 'R32_2']);
+            }
         });
     });
 

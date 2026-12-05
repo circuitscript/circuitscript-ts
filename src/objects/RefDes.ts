@@ -16,10 +16,15 @@ export class RefDes {
     private raw: string | null = null;
 
     /**
+     * Definition of refdes:
+     *   Base refdes: Only the prefix and number, no placeholders, no indexes
+     *   Placeholder refdes: Base refdes + placeholder
+     *   Indexed refdes: Base refdes + placeholder + indexes
+     * 
      * Examples for the fields below, as (text -> fields):
      *   R11     -> prefix 'R', componentTypeId 11 (also know as the context refdes)
      *   R4_2_3  -> prefix 'R', componentTypeId 4, indexedIds [2, 3]
-     *   R5__    -> prefix 'R', componentTypeId 5, placeholderDepth 2
+     *   R5_     -> prefix 'R', componentTypeId 5, placeholderDepth 2
      *   A1R49   -> componentNamespace 'A1', prefix 'R', componentTypeId 49
      *   U3A     -> prefix 'U', componentTypeId 3, unitSuffix 'A'
      */

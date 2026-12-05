@@ -20,18 +20,19 @@ const defaultFormatPath = (filePath: string): string => filePath.split(/[\\/]/).
 
 export class ComponentAnnotater {
 
-    counter: { [key: string]: number; } = {};
+    private counter: { [key: string]: number; } = {};
 
     // Stores the loop-related context (while, for, etc.) to the refdes prefix 
     // that will be used for instances within the loop.
-    indexedContextPrefix = new Map<ParserRuleContext, RefDes>();
+    private indexedContextPrefix = new Map<ParserRuleContext, RefDes>();
 
     // Max candidate names tried when picking the next free refdes. Fixed for now.
-    maxRefdesAttempts = 1000;
+    private maxRefdesAttempts = 1000;
 
+    // Stores full/final refdes.
     private assignedRefdes = new Set<string>();
 
-    // Refdes -> "file:line" of the instance that claimed it.
+    // Base/full refdes -> "file:line" of the instance that claimed it.
     private claimedBy = new Map<string, string>();
 
     // Placeholder base (e.g. R5) -> ctx that owns it.
@@ -40,13 +41,27 @@ export class ComponentAnnotater {
     // Base prefix (e.g. R5) -> indexed refdes generated under it (R5_1, R5_2, ...).
     // Used by getIndexedRefdesSimplifications to collapse single-member groups
     // back to the base name.
-    indexedRefdesGroups = new Map<string, RefDes[]>();
+    private indexedRefdesGroups = new Map<string, RefDes[]>();
 
     // Group key -> base RefDes of the group.
     private indexedRefdesBases = new Map<string, RefDes>();
 
-    // Base (e.g. R32) -> last counter value used.
-    private flatCounters = new Map<string, number>();
+    // Maps contexts to base refdes (no component namespaces, no indexes)
+    private ctxBaseRefdesMap = new Map<ParserRuleContext, RefDes>();
+
+    private baseRefdesInstanceUsageMap = new Map<string, ClassComponent>();
+
+    private refdesPrefixIndexCounters = new Map<string, number>();
+    private refdesPrefixMap = new Map<string, RefDes>();
+
+    // Stores last counter of base refdes. 
+    private baseRefdesCounters = new Map<string, number>();
+   
+    // Stores base refdes created
+    private baseRefdesSet = new Set<string>();
+
+    // Warning messages collected during annotation.
+    readonly warnings: string[] = [];
 
     constructor(private formatPath: (filePath: string) => string = defaultFormatPath,
         private refdesMode: RefdesAssignmentMode = RefdesAssignmentMode.IndexedFlat,
@@ -59,6 +74,11 @@ export class ComponentAnnotater {
 
     private log(...args: (string | number)[]): void {
         this.logger.add('[annotate]', ...args);
+    }
+
+    private addWarning(message: string): void {
+        this.warnings.push(message);
+        this.log(`  warning: ${message}`);
     }
 
     getAnnotation(instance: ClassComponent): RefDes | null {
@@ -105,7 +125,7 @@ export class ComponentAnnotater {
                 (useType !== type ? ` (unknown, using '${useType}')` : ''));
         }
 
-        let prefix: RefDes;
+        let baseRefdes: RefDes;
         let resultRefdes: RefDes;
 
         // Assume that the first usage of the component should determine
@@ -113,8 +133,8 @@ export class ComponentAnnotater {
         // so only graph related ctx references are returned. 
         const firstReference = instance.getFirstCtxReference(true) as CtxReference;
 
-        if (firstReference){    
-            // If the creationFlag is true, it means that the component was 
+        if (firstReference) {
+            // If the creationFlag is true, it means that the component was
             // created during that ctxReference.
 
             // The context of the firstReference is used as the replication point.
@@ -143,26 +163,26 @@ export class ComponentAnnotater {
                     if (instance.placeHolderRefDes) {
                         // Remove the '_' to get the main refdes.
                         // It was reserved up front by reservePlaceholder.
-                        prefix = instance.placeHolderRefDes.base();
-                        this.log(`  base '${prefix}' from placeholder '${instance.placeHolderRefDes}'`);
-                        if (!this.placeholderCtx.has(prefix.toString())) {
-                            this.reservePlaceholder(prefix, instance);
+                        baseRefdes = instance.placeHolderRefDes.base();
+                        this.log(`  base '${baseRefdes}' from placeholder '${instance.placeHolderRefDes}'`);
+                        if (!this.placeholderCtx.has(baseRefdes.toString())) {
+                            this.reservePlaceholder(baseRefdes, instance);
                         }
                     } else {
                         // Otherwise, generate the main refdes based on the type.
                         const { index: nextIndex } =
                             this.getNextRefdesCounter(usePrefix, this.counter[useCounterKey]);
                         this.counter[useCounterKey] = nextIndex;
-                        prefix = new RefDes(useComponentType, usePrefix, nextIndex - 1);
-                        this.log(`  base '${prefix}' from counter '${useCounterKey}', next=${nextIndex}`);
+                        baseRefdes = new RefDes(useComponentType, usePrefix, nextIndex - 1);
+                        this.log(`  base '${baseRefdes}' from counter '${useCounterKey}', next=${nextIndex}`);
                     }
 
                     // Store the prefix so it should not be used further. This
                     // is a normal refdes, not indexed.
                     if (!instance.placeHolderRefDes) {
-                        this.markUsed(prefix, instance);
+                        this.markBaseRefdes(baseRefdes, instance, useCtx);
                     }
-                    this.indexedContextPrefix.set(useCtx, prefix);
+                    this.indexedContextPrefix.set(useCtx, baseRefdes);
                 } else {
                     this.log(`  reusing base '${this.indexedContextPrefix.get(useCtx)}' for this context`);
                 }
@@ -195,7 +215,7 @@ export class ComponentAnnotater {
             }
 
             // Track the refdes used.
-            this.markUsed(resultRefdes, instance);
+            this.trackRefDes(resultRefdes, instance, useCtx);
             this.log(`  result: '${instance.instanceName}' -> '${resultRefdes}'`);
 
             return resultRefdes;
@@ -205,32 +225,20 @@ export class ComponentAnnotater {
         return null;
     }
 
-    // Maps contexts to base refdes (no component namespaces, no indexes)
-    ctxRefdes = new Map<ParserRuleContext, RefDes>();
-
-    refdesPrefixIndexCounters = new Map<string, number>();
-    refdesPrefixMap = new Map<string, RefDes>();
-
-    // Stores last counter of base refdes. 
-    baseRefdesCounters = new Map<string, number>();
-   
-    // Stores base refdes created
-    baseRefdesSet = new Set<string>();
-
     private getIndexedFlatRefdes2(ctx: ParserRuleContext, 
         instance: ClassComponent, usePrefix: string,
         useComponentType: string | null): RefDes {
 
-        if (!this.ctxRefdes.has(ctx) && instance.placeHolderRefDes) {
+        if (!this.ctxBaseRefdesMap.has(ctx) && instance.placeHolderRefDes) {
             // Use the placeholder base (U3_ -> U3), as indexed mode does.
             const base = instance.placeHolderRefDes.base();
             if (!this.placeholderCtx.has(base.toString())) {
                 this.reservePlaceholder(base, instance);
             }
-            this.ctxRefdes.set(ctx, base);
+            this.ctxBaseRefdesMap.set(ctx, base);
             this.log(`base refdes from placeholder: ${base.toString()}`);
 
-        } else if (!this.ctxRefdes.has(ctx)){
+        } else if (!this.ctxBaseRefdesMap.has(ctx)){
             // Generate base refdes
             // If this context has not been assigned a refdes base yet. (R11, etc.)
 
@@ -265,11 +273,11 @@ export class ComponentAnnotater {
                 throw new RuntimeExecutionError("Failed to find index for refdes base");
             }
 
-            this.ctxRefdes.set(ctx, new RefDes(
+            this.ctxBaseRefdesMap.set(ctx, new RefDes(
                 useComponentType, usePrefix, index));
         }
 
-        const ctxRefdes = this.ctxRefdes.get(ctx) as RefDes;
+        const ctxRefdes = this.ctxBaseRefdesMap.get(ctx) as RefDes;
         let useRefdes = ctxRefdes.base();
 
         const componentNamespace = instance.getComponentNamespace();
@@ -302,15 +310,13 @@ export class ComponentAnnotater {
             if (this.assignedRefdes.has(tmpRefdes.toString())) {
                 index++;
             } else {
-                // Found available index.
+                // Found usable index, so break.
 
                 // Update the counter
                 this.refdesPrefixIndexCounters.set(refdesPrefixStr, index);
-
-                // Mark the refdes as already assigned/used.
-                this.assignedRefdes.add(tmpRefdes.toString());
                 this.log(`refdes prefix counter assigned: ${tmpRefdes.toString()}`);
 
+                // Refdes assignment is done elsewhere.
                 break;
             }
         }
@@ -323,67 +329,13 @@ export class ComponentAnnotater {
         return tmpRefdes;
     }
 
-    private getIndexedFlatRefdes(ctx: ParserRuleContext, 
-        instance: ClassComponent, usePrefix: string,
-        useCounterKey: string, useComponentType: string | null): RefDes {
-        let prefix: RefDes;
-
-        // Not indexed, yet so create it
-        if (!this.indexedContextPrefix.has(ctx)) {
-
-            // Use placeholder refdes if already defined.
-            if (instance.placeHolderRefDes) {
-                // Remove the '_' to get the main refdes.
-                prefix = instance.placeHolderRefDes.base();
-                this.log(`  flat base '${prefix}' from placeholder '${instance.placeHolderRefDes}'`);
-                this.reservePlaceholder(prefix, instance);
-            } else {
-                const { index: nextIndex } =
-                    this.getNextRefdesCounter(usePrefix, this.counter[useCounterKey]);
-                this.counter[useCounterKey] = nextIndex;
-                prefix = new RefDes(useComponentType, usePrefix, nextIndex - 1);
-                this.log(`  flat base '${prefix}' from counter '${useCounterKey}', next=${nextIndex}`);
-
-                this.markUsed(prefix, instance);
-            }
-            this.indexedContextPrefix.set(ctx, prefix);
-
-        } else {
-            prefix = getOrThrow(this.indexedContextPrefix, ctx, "indexed context prefix");
-            this.log(`  flat reusing base '${prefix}' for this context`);
-        }
-
-        const prefixKey = prefix.toString();
-        const n = (this.flatCounters.get(prefixKey) ?? 0) + 1;
-        let resultRefdes = prefix.withIndexes([n]);
-        const resultKey = resultRefdes.toString();
-
-        if (instance.componentNamespace){
-            resultRefdes = resultRefdes.withNamespace(instance.getComponentNamespace());
-        }
-
-        if (this.assignedRefdes.has(resultKey)) {
-            throw new Error(`Refdes '${resultKey}' already used (${this.claimedBy.get(resultKey) ?? 'unknown'}), again at ${this.describeLocation(instance)}`);
-        }
-        this.flatCounters.set(prefixKey, n);
-        this.log(`  flat counter for '${prefixKey}' = ${n} -> '${resultKey}'`);
-
-        if (!this.indexedRefdesGroups.has(prefixKey)) {
-            this.indexedRefdesGroups.set(prefixKey, []);
-            this.indexedRefdesBases.set(prefixKey, prefix);
-        }
-        getOrThrow(this.indexedRefdesGroups, prefixKey, "refdes group").push(resultRefdes);
-
-        return resultRefdes;
-    }
-
-    getNextRefdesCounter(prefix: string, startingIndex: number): { index: number, proposedName: string } {
+    private getNextRefdesCounter(prefix: string, startingIndex: number): { index: number, proposedName: string } {
         let index = startingIndex;
         const limit = startingIndex + this.maxRefdesAttempts;
         while (this.assignedRefdes.has(prefix + index)) {
             index++;
             if (index >= limit) {
-                throw new Error(`Annotation failed: no free refdes for '${prefix}' after ${this.maxRefdesAttempts} attempts`);
+                throw new Error(`No free refdes for '${prefix}' after ${this.maxRefdesAttempts} attempts`);
             }
         }
         if (index !== startingIndex) {
@@ -415,55 +367,71 @@ export class ComponentAnnotater {
         return simplifications;
     }
 
-    trackRefDes(refdes: RefDes, instance: ClassComponent, ctx: ParserRuleContext): void {
-        const name = refdes.toString();
+    /** Marks a final/full refdes as used. */
+    trackRefDes(fullRefdes: RefDes, instance: ClassComponent, ctx: ParserRuleContext): void {
+        const name = fullRefdes.toString();
         if (this.assignedRefdes.has(name)) {
             throw new Error(`Duplicate refdes '${name}': first used at ${this.claimedBy.get(name) ?? 'unknown'}, again at ${this.describeLocation(instance)}`);
         }
         this.log(`explicit refdes '${name}' at ${this.describeLocation(instance)}`);
-        this.markUsed(refdes, instance, ctx);
+        
+        this.assignedRefdes.add(name);
+        this.markBaseRefdes(fullRefdes, instance, ctx);
     }
 
-    /** Reserves the base name of an indexed placeholder (e.g. R5_ -> R5) */
-    reservePlaceholder(baseRefdes: RefDes, instance: ClassComponent): void {
-        const base = baseRefdes.toString();
+    /** 
+     * Reserves the base name of an indexed placeholder (e.g. R5_ -> R5) 
+     * Returns true if the base name was reserved.
+    */
+    reservePlaceholder(baseRefdes: RefDes, instance: ClassComponent): boolean {
+        const baseRefdesStr = baseRefdes.toString();
         const firstReferenceCtx = instance.getFirstCtxReference(true) as CtxReference;
         const ctx = firstReferenceCtx.ctx;
         const loc = this.describeLocation(instance);
 
-        if (!this.placeholderCtx.has(base)) {
-            if (this.assignedRefdes.has(base)) {
-                throw new Error(`Placeholder '${base}_' at ${loc} conflicts with explicit refdes '${base}' (${this.claimedBy.get(base) ?? 'unknown'})`);
-            }
-            this.log(`  reserved placeholder base '${base}' at ${loc}`);
-            this.placeholderCtx.set(base, ctx);
-            this.markUsed(baseRefdes, instance, ctx);
+        if (!this.placeholderCtx.has(baseRefdesStr) && !this.baseRefdesSet.has(baseRefdesStr)) {
+            this.log(`  reserved placeholder base '${baseRefdesStr}' at ${loc}`);
+            this.placeholderCtx.set(baseRefdesStr, ctx);
+            this.markBaseRefdes(baseRefdes, instance, ctx);
+            return true;
         } else {
-            const linkedCtx = this.placeholderCtx.get(base) as ParserRuleContext;
-            if (linkedCtx !== ctx) {
-                throw new Error(`Placeholder '${base}_' used at ${this.claimedBy.get(base) ?? 'unknown'} and ${loc}`);
+            const linkedCtx = this.placeholderCtx.get(baseRefdesStr) as ParserRuleContext;
+
+            // Same context, so this is fine.
+            if (linkedCtx === ctx) {
+                return true;
             }
         }
+
+        this.addWarning(`Placeholder '${baseRefdesStr}_' is used at ${this.claimedBy.get(baseRefdesStr) ?? 'unknown'}, new placeholder will be used for ${loc}.`);
+        return false;
     }
 
-    private markUsed(refdes: RefDes, instance?: ClassComponent, ctx: ParserRuleContext): void {
-        const name = refdes.toString();
-        this.assignedRefdes.add(name);
-        if (instance && !this.claimedBy.has(name)) {
-            this.claimedBy.set(name, this.describeLocation(instance));
+    private markBaseRefdes(refdes: RefDes, instance: ClassComponent, ctx: ParserRuleContext): void {
+        // If context already has base refdes assigned, then do nothing further.
+        if (this.ctxBaseRefdesMap.has(ctx)){
+            return;
         }
 
+        // Get the base refdes and mark it as used.
         const baseRefdes = refdes.base();
         const baseRefdesStr = baseRefdes.toString();
-        if (!this.baseRefdesCounters.has(baseRefdesStr)){
-            this.baseRefdesCounters.set(baseRefdesStr, 1);
+
+        if (this.baseRefdesSet.has(baseRefdesStr)) {
+            throw new Error('Base refdes already assigned');
         }
 
-        this.baseRefdesSet.add(baseRefdes.toString());
-        this.ctxRefdes.set(ctx, baseRefdes);
+        if (!this.baseRefdesCounters.has(baseRefdesStr)) {
+            this.baseRefdesCounters.set(baseRefdesStr, 1);
+        }
+        this.baseRefdesSet.add(baseRefdesStr);
+        this.ctxBaseRefdesMap.set(ctx, baseRefdes);
+        this.baseRefdesInstanceUsageMap.set(baseRefdesStr, instance);
+
+        this.claimedBy.set(baseRefdesStr, this.describeLocation(instance));
     }
 
-    describeLocation(instance: ClassComponent): string {
+    private describeLocation(instance: ClassComponent): string {
         const refs = instance.ctxReferences;
         const ref = refs.find(r => r.creationFlag) ?? refs[0];
         const line = ref?.ctx?.start?.line;

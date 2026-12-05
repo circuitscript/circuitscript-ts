@@ -3548,8 +3548,15 @@ export class ParserVisitor extends BaseVisitor {
             const first = instance.getFirstCtxReference();
             if (refdesMode !== RefdesAssignmentMode.Flat && instance.placeHolderRefDes && first
                 && first.indexedStack.length > 0 && first.creationFlag) {
-                annotater.reservePlaceholder(
+
+                const didReserve = annotater.reservePlaceholder(
                     instance.placeHolderRefDes.base(), instance);
+
+                // If reservation failed, then clear the placeholder refdes, 
+                // otherwise, the annotation will result in duplicates.
+                if (!didReserve) {
+                    instance.placeHolderRefDes = null;
+                }
             }
         });
 
@@ -3564,6 +3571,9 @@ export class ParserVisitor extends BaseVisitor {
                 this.log('Failed to annotate:', instance.instanceName);
             }
         });
+
+        // Messages already include the source location.
+        annotater.warnings.forEach(message => this.warnings.push({ message }));
 
         if (simplifyRefdes) {
             // Simplify indexed refdes that only have one instance (e.g. R1_1 → R1).

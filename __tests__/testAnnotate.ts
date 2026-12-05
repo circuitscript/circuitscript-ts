@@ -596,12 +596,16 @@ describe('Refdes annotation: clashes', () => {
 
     const load = (n: string) => readFileSync(dir + n + '.cst', 'utf8');
 
-    test('script4: same placeholder in two functions errors', async () => {
-        await expect(refdesOf(load('script4'), true)).rejects.toThrow(/R5_.*:6.*:12/);
+    test('script4: same placeholder in two functions warns', async () => {
+        const { visitor } = await runScript(load('script4'), dir + 'x.cst', true);
+        expect(visitor.getWarnings().map(w => w.message)).toContainEqual(
+            expect.stringMatching(/R5_.*:6.*:12/));
     });
 
-    test('script5: placeholder conflicting with explicit refdes errors', async () => {
-        await expect(refdesOf(load('script5'), true)).rejects.toThrow(/R7_.*conflicts with explicit.*R7/);
+    test('script5: placeholder conflicting with explicit refdes warns', async () => {
+        const { visitor } = await runScript(load('script5'), dir + 'x.cst', true);
+        expect(visitor.getWarnings().map(w => w.message)).toContainEqual(
+            expect.stringMatching(/R7_.*is used at .*:12.*new placeholder.*:6/));
     });
 
     test('script7: duplicate explicit refdes errors with both lines', async () => {

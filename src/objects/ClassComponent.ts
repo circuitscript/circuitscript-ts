@@ -279,7 +279,9 @@ export class ClassComponent {
      * Used for nets, supply, gnd, labels */
     copyProp = false;
 
-    /** Assigned refdes that is set for the component during the annotation step. */
+    /** Assigned refdes that is set for the component during the annotation step. 
+     *  This is the final refdes to be used or the component.
+    */
     assignedRefDes: RefDes | null = null;
 
     // If set, then use the placeholder refdes extracted from refdes annotation 
