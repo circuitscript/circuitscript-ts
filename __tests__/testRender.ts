@@ -184,6 +184,7 @@ describe('Render tests', () => {
         ['script144.cst', 'continue wire from last location in module contains'],
         ['script138.cst', 'bare graphic with subtype no_connect, reused twice'],
         ['script139.cst', 'bare graphic with subtype text'],
+        ['script145.cst', 'text() anchor parameter, left and right'],
 
         ['script131.cst', 'place_default frame param: unplaced parts, nets and ground still drawn']
 

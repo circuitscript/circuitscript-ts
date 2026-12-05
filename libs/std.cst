@@ -265,7 +265,7 @@ def dgnd(net_name="GND"):
             net_name: net_name
             priority: 100
 
-def text(value, offset_x = 0, offset_y = 0, font_size = 50, bold = false, italic = false, color = ""):
+def text(value, offset_x = 0, offset_y = 0, font_size = 50, bold = false, italic = false, color = "", anchor = "left"):
     return create graphic:
         subtype: "text"
         if color != "":
@@ -275,6 +275,7 @@ def text(value, offset_x = 0, offset_y = 0, font_size = 50, bold = false, italic
                 font_size: font_size
                 bold: bold
                 italic: italic
+                anchor: anchor
                 text_color: color
         else:
             text:
@@ -283,6 +284,7 @@ def text(value, offset_x = 0, offset_y = 0, font_size = 50, bold = false, italic
                 font_size: font_size
                 bold: bold
                 italic: italic
+                anchor: anchor
 
         params:
             follow_wire_orientation: false

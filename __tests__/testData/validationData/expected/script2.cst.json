@@ -256,6 +256,10 @@
         "variable"
     ],
     [
+        "--.[std].text_sym.anchor",
+        "variable"
+    ],
+    [
         "--.strip",
         "function"
     ],

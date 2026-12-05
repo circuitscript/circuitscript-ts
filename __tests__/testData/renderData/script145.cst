@@ -1,0 +1,18 @@
+# text() anchor parameter
+
+from "std" import *
+
+vcc = supply("VCC")
+
+at vcc
+wire down 100
+add text("anchor default", offset_x=50, offset_y=0)
+add text("anchor left", offset_x=50, offset_y=60, anchor="left")
+add text("anchor right", offset_x=-50, offset_y=0, anchor="right")
+add text("anchor right red", -50, 60, 50, false, false, "red", "right")
+
+wire down 200
+add text(
+"multi line
+right anchored
+text", offset_x=-50, offset_y=0, anchor="right")
