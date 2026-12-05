@@ -1058,3 +1058,50 @@ for i in range(0, 2):
         expect(spaced[0]!.toString()).toMatch(/^A1R\d+_/);
     });
 });
+
+/* A plain refdes must not reuse a name held as an indexed base, either a loop
+   base (R1 for R1_1, R1_2) or a reserved placeholder base (R1_ -> R1). */
+describe('Refdes annotation: plain refdes skips indexed bases', () => {
+    const plainAfterLoop = `import "lib1"
+for i in range(0, 2):
+    branch:
+        add lib1.my_resistor()
+add lib1.my_resistor()
+`;
+
+    const plainWithPlaceholder = `import "lib1"
+add lib1.my_resistor()
+for i in range(0, 2):
+    branch:
+        add lib1.my_resistor() #= R1_
+`;
+
+    const sortRefdes = (list: string[]) =>
+        [...list].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+
+    describe.each([RefdesAssignmentMode.Indexed, RefdesAssignmentMode.IndexedFlat])('%s', (mode) => {
+        test('plain component after a loop does not take the loop base', async () => {
+            const { visitor, output } = await annotate(plainAfterLoop, mode);
+            expect(sortRefdes(refdesList(visitor))).toEqual(['R1_1', 'R1_2', 'R2']);
+            expect(output).toMatch(/^ {8}add lib1.my_resistor\(\) #= R1_$/m);
+            expect(output).toMatch(/^add lib1.my_resistor\(\) #= R2$/m);
+        });
+
+        test('plain component does not take a reserved placeholder base', async () => {
+            const { visitor, output } = await annotate(plainWithPlaceholder, mode);
+            expect(sortRefdes(refdesList(visitor))).toEqual(['R1_1', 'R1_2', 'R2']);
+            expect(output).toMatch(/^add lib1.my_resistor\(\) #= R2$/m);
+            expect(visitor.getWarnings()).toEqual([]);
+        });
+
+        test('re-annotating is stable', async () => {
+            for (const script of [plainAfterLoop, plainWithPlaceholder]) {
+                const first = await annotate(script, mode);
+                const second = await annotate(first.output, mode);
+                expect(second.output).toEqual(first.output);
+                expect(sortRefdes(refdesList(second.visitor)))
+                    .toEqual(sortRefdes(refdesList(first.visitor)));
+            }
+        });
+    });
+});

@@ -345,12 +345,19 @@ export class ComponentAnnotater {
     private getNextRefdesCounter(prefix: string, startingIndex: number): { index: number, proposedName: string } {
         let index = startingIndex;
         const limit = startingIndex + this.maxRefdesAttempts;
-        while (this.assignedRefdes.has(prefix + index)) {
+
+        // Check both assigned full refdes, or the base refdes set.
+        let checkRefdes = `${prefix}${index}`;
+
+        while (this.assignedRefdes.has(checkRefdes) || this.baseRefdesSet.has(checkRefdes)) {
             index++;
             if (index >= limit) {
                 throw new Error(`No free refdes for '${prefix}' after ${this.maxRefdesAttempts} attempts`);
             }
+
+            checkRefdes = `${prefix}${index}`;
         }
+
         if (index !== startingIndex) {
             this.log(`  '${prefix}${startingIndex}'..'${prefix}${index - 1}' already taken, picked '${prefix}${index}'`);
         }
