@@ -3543,6 +3543,8 @@ export class ParserVisitor extends BaseVisitor {
             }
         }
 
+        const followUpFailedReserve = new Map<ClassComponent, RefDes | null>();
+
         // Reserve placeholder prefixes after all explicit refdes are tracked.
         toAnnotate.forEach(instance => {
             const first = instance.getFirstCtxReference();
@@ -3556,6 +3558,7 @@ export class ParserVisitor extends BaseVisitor {
                 // otherwise, the annotation will result in duplicates.
                 if (!didReserve) {
                     instance.placeHolderRefDes = null;
+                    followUpFailedReserve.set(instance, null);
                 }
             }
         });
@@ -3567,13 +3570,26 @@ export class ParserVisitor extends BaseVisitor {
                 instance.assignedRefDes = newRefDes;
                 this.log(newRefDes.toString(), '-', instance.instanceName);
                 this.setComponentUnitRefdesSuffix(instance);
+
+                if (followUpFailedReserve.has(instance)) {
+                    followUpFailedReserve.set(instance, newRefDes);
+                }
             } else {
                 this.log('Failed to annotate:', instance.instanceName);
             }
         });
 
         // Messages already include the source location.
-        annotater.warnings.forEach(message => this.warnings.push({ message }));
+        annotater.warnings.forEach(w => {
+            let useMessage = w.message;
+            if (w.type === 'RESERVE-FAILED') {
+                const { instance } = w.metadata as { instance: ClassComponent };
+                const newRefdes = followUpFailedReserve.get(instance) as RefDes;
+                useMessage = useMessage.replace("%PLACEHOLDER%", newRefdes.toPlaceholder().toString());
+            }
+
+            this.warnings.push({ message: useMessage });
+        });
 
         if (simplifyRefdes) {
             // Simplify indexed refdes that only have one instance (e.g. R1_1 → R1).

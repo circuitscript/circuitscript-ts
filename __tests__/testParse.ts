@@ -637,8 +637,10 @@ for i in range(0, 2):
             ];
             for (const { hasError, visitor } of runs) {
                 expect(hasError).toEqual(false);
-                expect(visitor.getWarnings().map(w => w.message)).toContainEqual(
-                    expect.stringMatching(/Placeholder 'R32_' is used at/));
+                const messages = visitor.getWarnings().map(w => w.message);
+                expect(messages).toContainEqual(
+                    "Placeholder 'R32_' is used at line 8, new placeholder 'R1_' will be used for line 11");
+                expect(messages).not.toContainEqual(expect.stringContaining('%PLACEHOLDER%'));
                 expect(getRefdes(visitor.dumpInstances(), 'res'))
                     .toEqual(['R1_1', 'R1_2', 'R32_1', 'R32_2']);
             }

@@ -596,16 +596,50 @@ describe('Refdes annotation: clashes', () => {
 
     const load = (n: string) => readFileSync(dir + n + '.cst', 'utf8');
 
-    test('script4: same placeholder in two functions warns', async () => {
-        const { visitor } = await runScript(load('script4'), dir + 'x.cst', true);
-        expect(visitor.getWarnings().map(w => w.message)).toContainEqual(
-            expect.stringMatching(/R5_.*:6.*:12/));
+    describe.each([RefdesAssignmentMode.Indexed, RefdesAssignmentMode.IndexedFlat])('placeholder reserve warnings (%s)', (mode) => {
+        test('script4: same placeholder in two functions warns with the new placeholder', async () => {
+            const { hasError, visitor } = await runScript(load('script4'), dir + 'x.cst', true, mode);
+            expect(hasError).toBe(false);
+            expect(visitor.getWarnings().map(w => w.message)).toEqual([
+                "Placeholder 'R5_' is used at x.cst:6, new placeholder 'R1_' will be used for x.cst:12",
+            ]);
+        });
+
+        test('script5: placeholder conflicting with explicit refdes warns with the new placeholder', async () => {
+            const { hasError, visitor } = await runScript(load('script5'), dir + 'x.cst', true, mode);
+            expect(hasError).toBe(false);
+            expect(visitor.getWarnings().map(w => w.message)).toEqual([
+                "Placeholder 'R7_' is used at x.cst:12, new placeholder 'R1_' will be used for x.cst:6",
+            ]);
+        });
+
+        /* The placeholder named in the warning matches the refdes the second
+           site is given. The existing comment is not rewritten; the warning
+           prompts the user to change it. */
+        test('script4: warning names the refdes actually assigned, source unchanged', async () => {
+            const script = load('script4');
+            const { hasError, visitor, tree, tokens } = await runScript(script, dir + 'x.cst', true, mode);
+            expect(hasError).toBe(false);
+
+            const warning = visitor.getWarnings().map(w => w.message)
+                .find(m => m.startsWith("Placeholder 'R5_'"));
+            const named = warning?.match(/new placeholder '([^']+)_'/)?.[1];
+            expect(named).toBe('R1');
+            expect(await refdesOf(script, true)).toEqual([named, 'R5']);
+
+            const av = new RefdesAnnotationVisitor(true, script, tokens,
+                visitor.getComponentCtxLinks(), visitor.getComponentNamespaceCtxLinks(), mode);
+            av.visit(tree);
+            expect(av.getOutput()).toEqual(script);
+        });
     });
 
-    test('script5: placeholder conflicting with explicit refdes warns', async () => {
-        const { visitor } = await runScript(load('script5'), dir + 'x.cst', true);
-        expect(visitor.getWarnings().map(w => w.message)).toContainEqual(
-            expect.stringMatching(/R7_.*is used at .*:12.*new placeholder.*:6/));
+    test('flat mode does not reserve placeholders, so no reserve warning', async () => {
+        for (const s of ['script4', 'script5']) {
+            const { visitor } = await runScript(load(s), dir + 'x.cst', true, RefdesAssignmentMode.Flat);
+            expect(visitor.getWarnings().map(w => w.message)).not.toContainEqual(
+                expect.stringContaining('new placeholder'));
+        }
     });
 
     test('script7: duplicate explicit refdes errors with both lines', async () => {

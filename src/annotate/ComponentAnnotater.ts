@@ -14,6 +14,18 @@ import { Logger } from '../logger.js';
 import { RefDes } from '../objects/RefDes.js';
 import { RuntimeExecutionError } from '../errors.js';
 
+export type AnnotateWarningType = 'RESERVE-FAILED';
+
+export interface AnnotateWarning {
+    type: AnnotateWarningType;
+    message: string;
+    metadata?: AnnotateWarningMetadata;
+}
+
+export interface AnnotateWarningMetadata {
+    instance?: ClassComponent;
+}
+
 /** Tracks annotations already assigned and determines refdes for components */
 
 const defaultFormatPath = (filePath: string): string => filePath.split(/[\\/]/).pop() ?? filePath;
@@ -61,7 +73,7 @@ export class ComponentAnnotater {
     private baseRefdesSet = new Set<string>();
 
     // Warning messages collected during annotation.
-    readonly warnings: string[] = [];
+    readonly warnings: AnnotateWarning[] = [];
 
     constructor(private formatPath: (filePath: string) => string = defaultFormatPath,
         private refdesMode: RefdesAssignmentMode = RefdesAssignmentMode.IndexedFlat,
@@ -76,8 +88,9 @@ export class ComponentAnnotater {
         this.logger.add('[annotate]', ...args);
     }
 
-    private addWarning(message: string): void {
-        this.warnings.push(message);
+    private addWarning(type: AnnotateWarningType, message: string,
+        metadata?: AnnotateWarningMetadata): void {
+        this.warnings.push({ type, message, metadata });
         this.log(`  warning: ${message}`);
     }
 
@@ -403,7 +416,8 @@ export class ComponentAnnotater {
             }
         }
 
-        this.addWarning(`Placeholder '${baseRefdesStr}_' is used at ${this.claimedBy.get(baseRefdesStr) ?? 'unknown'}, new placeholder will be used for ${loc}.`);
+        this.addWarning('RESERVE-FAILED', `Placeholder '${baseRefdesStr}_' is used at ${this.claimedBy.get(baseRefdesStr) ?? 'unknown'}, new placeholder '%PLACEHOLDER%' will be used for ${loc}`,
+            { instance });
         return false;
     }
 
