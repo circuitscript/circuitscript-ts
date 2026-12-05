@@ -6,8 +6,8 @@
  */
 
 import type { ParserRuleContext } from "antlr4ng";
-import { finalizeWarnings } from "./warnings.js";
-import type { PipelineWarning, WarningCode, WarningMetadata, WarningStage } from "./warnings.js";
+import { finalizeWarnings, WarningCode } from "./warnings.js";
+import type { PipelineWarning, WarningMetadata, WarningStage } from "./warnings.js";
 
 export type WarningOptions = {
     ctx?: ParserRuleContext;
@@ -15,14 +15,41 @@ export type WarningOptions = {
     metadata?: WarningMetadata;
 };
 
+/* What add() does with a warning: Report stores it, Silence drops it. */
+export enum WarningHandling {
+    Report = 'report',
+    Silence = 'silence',
+}
+
+export type WarningHandlingMap = Partial<Record<WarningCode, WarningHandling>>;
+
+export type WarnLoggerOptions = {
+    // Per-code handling, merged over DefaultWarningHandling; unlisted codes are reported
+    handling?: WarningHandlingMap;
+};
+
+export const DefaultWarningHandling: Readonly<WarningHandlingMap> = {
+    [WarningCode.NodalFloatingNets]: WarningHandling.Silence,
+};
+
 /* Collects warnings raised during a pipeline run. One instance is shared by
    the visitor, its execution contexts, layout and output handlers. */
 export class WarnLogger {
 
     private readonly warnings: PipelineWarning[] = [];
+    private readonly handling: WarningHandlingMap;
 
-    /* Returns the stored entry so a caller can amend its message/metadata
-       later (e.g. once annotation has assigned the final refdes). */
+    constructor(options: WarnLoggerOptions = {}) {
+        this.handling = { ...DefaultWarningHandling, ...options.handling };
+    }
+
+    getHandling(code: WarningCode): WarningHandling {
+        return this.handling[code] ?? WarningHandling.Report;
+    }
+
+    /* Returns the entry so a caller can amend its message/metadata later
+       (e.g. once annotation has assigned the final refdes). A silenced
+       entry is still returned, but is not stored. */
     add(stage: WarningStage, code: WarningCode, message: string,
         options: WarningOptions = {}): PipelineWarning {
 
@@ -33,7 +60,9 @@ export class WarnLogger {
         if (fileName) warning.fileName = fileName;
         if (metadata) warning.metadata = metadata;
 
-        this.warnings.push(warning);
+        if (this.getHandling(code) === WarningHandling.Report) {
+            this.warnings.push(warning);
+        }
         return warning;
     }
 

@@ -75,8 +75,16 @@ class NetUnion {
     }
 }
 
+/** True for resistors that take part in the solve. A resistor with
+ * `place = false` (DNP) is an open circuit: it is neither stamped as a
+ * conductance nor merged as a zero-ohm short. */
+function isPlacedResistor(component: ClassComponent): boolean {
+    return component.typeProp === ComponentTypes.resistor
+        && component.parameters.get('place') !== false;
+}
+
 /** Builds the conductance matrix for every net in `netMap`, stamping only
- * resistor pins for now. Zero-ohm resistors are treated as a direct short:
+ * placed resistor pins for now. Zero-ohm resistors are treated as a direct short:
  * rather than stamping a (near-)infinite conductance value, their two
  * endpoints are merged into a single representative net for matrix/solve
  * purposes via union-find. Every original net keeps its own identity in
@@ -98,7 +106,7 @@ function buildConductanceMatrix(netMap: NetMap): {
 
     // Apply net union for nets joined with a zero-ohm resistor.
     for (const item of instances) {
-        if (item.typeProp === ComponentTypes.resistor) {
+        if (isPlacedResistor(item)) {
             const resistance = item.parameters.get('value') as NumericValue;
 
             if (resistance.toNumber() === 0) {
@@ -129,7 +137,7 @@ function buildConductanceMatrix(netMap: NetMap): {
 
     // Parse only resistors for now
     instances.forEach(item => {
-        if (item.typeProp === ComponentTypes.resistor){
+        if (isPlacedResistor(item)){
             const net1 = netMap.get(item, PinId.from(1));
             const net2 = netMap.get(item, PinId.from(2));
 
@@ -205,7 +213,7 @@ function buildConductanceMatrixV2(netMap: NetMap): {
     netsIndexed.forEach(net => shortGraph.setNode(getOrThrow(idOf, net)));
 
     for (const item of instances) {
-        if (item.typeProp === ComponentTypes.resistor) {
+        if (isPlacedResistor(item)) {
             const resistance = item.parameters.get('value') as NumericValue;
             if (resistance.toNumber() === 0) {
                 const net1 = netMap.get(item, PinId.from(1));
@@ -250,7 +258,7 @@ function buildConductanceMatrixV2(netMap: NetMap): {
 
     // Stamp resistor conductances - identical logic to buildConductanceMatrix.
     instances.forEach(item => {
-        if (item.typeProp === ComponentTypes.resistor) {
+        if (isPlacedResistor(item)) {
             const net1 = netMap.get(item, PinId.from(1));
             const net2 = netMap.get(item, PinId.from(2));
             const resistance = item.parameters.get('value') as NumericValue;

@@ -1,4 +1,4 @@
-import { calculateNodeVoltages, calculateNodeVoltagesLegacy, 
+import { calculateNetResistance, calculateNodeVoltages, calculateNodeVoltagesLegacy,
     calculateNodeVoltagesV2 } from '../src/render/nodal-analysis.js';
 import { RuntimeExecutionError } from '../src/errors.js';
 import { HighImpedanceValue, numeric, NumericValue } from '../src/objects/NumericValue.js';
@@ -639,5 +639,129 @@ describe('calculateNodeVoltages - warnings', () => {
         expect(codes).toContain(WarningCode.NodalGndNotSet);
         // with no reference voltage the whole divider is a floating island
         expect(codes).toContain(WarningCode.NodalFloatingNets);
+    });
+});
+
+// Same as ZERO_OHM_SHORT_SCRIPT, but r1 is not placed (DNP), so OUT and
+// MID must stay separate nodes.
+const ZERO_OHM_UNPLACED_SCRIPT = `
+    from "std" import *
+    gnd = dgnd()
+    out_pin = net("OUT")
+    mid_pin = net("MID")
+
+    r1 = res(0)
+    r1.place = false
+    r2 = res(10k)
+
+    at out_pin
+    wire right 100
+    to r1 pin 1
+
+    at r1 pin 2
+    wire right 10
+    to mid_pin
+
+    at mid_pin
+    wire right 100
+    to r2 pin 1
+
+    at r2 pin 2
+    wire down 100
+    to gnd
+`;
+
+// OUT -> r1 (10k) -> CHECK -> r2 (10k) -> GND, with r3 (10k) also from
+// CHECK to GND and its place param set to `r3Place`.
+function parallelDividerScript(r3Place: boolean): string {
+    return `
+    from "std" import *
+    gnd = dgnd()
+    out_pin = net("OUT")
+    check_pin = net("CHECK")
+
+    r1 = res(10k)
+    r2 = res(10k)
+    r3 = res(10k)
+    r3.place = ${r3Place}
+
+    at out_pin
+    wire right 100
+    to r1 pin 1
+
+    at r1 pin 2
+    wire right 10
+    to check_pin
+
+    at check_pin
+    wire right 100
+    to r2 pin 1
+
+    at r2 pin 2
+    wire down 100
+    to gnd
+
+    at check_pin
+    wire down 100
+    to r3 pin 1
+
+    at r3 pin 2
+    wire down 100
+    to gnd
+`;
+}
+
+describe('calculateNodeVoltages - unplaced (place = false) resistors', () => {
+    const fixedOutAndGnd = (netMap: NetMap, outNet: Net): Map<Net, NumericValue> =>
+        new Map<Net, NumericValue>([
+            [netMap.getNetWithName('GND')!, numeric(0)],
+            [outNet, numeric(5)],
+        ]);
+
+    test('zero-ohm resistor with place = false does not merge its nets', async () => {
+        const { netMap, net } = await buildNetwork(ZERO_OHM_UNPLACED_SCRIPT);
+
+        const outNet = net('out_pin', 1);
+        const midNet = net('r1', 2);
+        const voltages = fixedOutAndGnd(netMap, outNet);
+
+        const legacy = calculateNodeVoltagesLegacy(netMap, voltages, [], []);
+        const v2 = calculateNodeVoltagesV2(netMap, voltages, [], []);
+
+        const { representativeOf } = v2.conductance;
+        expect(representativeOf.get(midNet) === representativeOf.get(outNet)).toEqual(false);
+
+        // With r1 open, MID only sees r2 to GND
+        expectClose(legacy.netVoltages.get(midNet)!, 0);
+        expectClose(v2.netVoltages.get(midNet)!, 0);
+    });
+
+    test.each([
+        { place: true, expected: 5 / 3 },   // r2 || r3 = 5k: 5V * 5k / 15k
+        { place: false, expected: 2.5 },    // r3 open: plain 10k/10k divider
+    ])('nonzero parallel resistor with place = $place gives CHECK = $expected V', async ({ place, expected }) => {
+        const { netMap, net } = await buildNetwork(parallelDividerScript(place));
+
+        const checkNet = net('r1', 2);
+        const voltages = fixedOutAndGnd(netMap, net('out_pin', 1));
+
+        const legacy = calculateNodeVoltagesLegacy(netMap, voltages, [], []);
+        const v2 = calculateNodeVoltagesV2(netMap, voltages, [], []);
+
+        expectClose(legacy.netVoltages.get(checkNet)!, expected);
+        expectClose(v2.netVoltages.get(checkNet)!, expected);
+    });
+
+    test.each([
+        { place: true, expected: 10000 / 3 },   // r1 || r2 || r3
+        { place: false, expected: 5000 },       // r1 || r2
+    ])('resistance() at CHECK with parallel resistor place = $place is $expected ohm', async ({ place, expected }) => {
+        const { netMap, net } = await buildNetwork(parallelDividerScript(place));
+
+        const checkNet = net('r1', 2);
+        const voltages = fixedOutAndGnd(netMap, net('out_pin', 1));
+        const { conductance } = calculateNodeVoltages(netMap, voltages);
+
+        expectClose(calculateNetResistance(conductance, checkNet, voltages), expected);
     });
 });

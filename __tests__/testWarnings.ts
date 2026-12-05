@@ -14,7 +14,7 @@ import {
     ctxToWarningPosition, formatWarningPosition, formatWarnings, PipelineWarning,
     sortAndDedupeWarnings, WarningCode, WarningStage
 } from '../src/objects/warnings.js';
-import { WarnLogger } from '../src/objects/WarnLogger.js';
+import { WarnLogger, WarningHandling } from '../src/objects/WarnLogger.js';
 
 const tmpFolder = '__tests__/tmp';
 const renderPath = '__tests__/testData/renderData/';
@@ -128,6 +128,47 @@ describe('pipeline warnings', () => {
             expect(warnLogger.count).toBe(3);
             expect(warnLogger.getWarnings()[0].message).toBe('b1');
         });
+
+        test('nodal-floating-nets is silenced by default but add() still returns the entry', () => {
+            const warnLogger = new WarnLogger();
+            const returned = warnLogger.add(WarningStage.NodalAnalysis, WarningCode.NodalFloatingNets, 'n1');
+            warnLogger.add(WarningStage.NodalAnalysis, WarningCode.NodalGndNotSet, 'n2');
+
+            expect(returned).toEqual({
+                stage: WarningStage.NodalAnalysis, code: WarningCode.NodalFloatingNets, message: 'n1',
+            });
+            expect(warnLogger.getWarnings().map(w => w.code)).toEqual([WarningCode.NodalGndNotSet]);
+            expect(warnLogger.finalize().map(w => w.code)).toEqual([WarningCode.NodalGndNotSet]);
+        });
+
+        test('options override the default handling per code and keep the other defaults', () => {
+            const reportFloating = new WarnLogger({
+                handling: { [WarningCode.NodalFloatingNets]: WarningHandling.Report },
+            });
+            reportFloating.add(WarningStage.NodalAnalysis, WarningCode.NodalFloatingNets, 'n1');
+            expect(reportFloating.count).toBe(1);
+
+            const silenceBom = new WarnLogger({
+                handling: { [WarningCode.BomNotPlaced]: WarningHandling.Silence },
+            });
+            silenceBom.add(WarningStage.Bom, WarningCode.BomNotPlaced, 'b1');
+            silenceBom.add(WarningStage.Bom, WarningCode.BomMissingValues, 'b2');
+            silenceBom.add(WarningStage.NodalAnalysis, WarningCode.NodalFloatingNets, 'n1');
+            expect(silenceBom.getWarnings().map(w => w.code)).toEqual([WarningCode.BomMissingValues]);
+            expect(silenceBom.getHandling(WarningCode.NodalFloatingNets)).toBe(WarningHandling.Silence);
+        });
+    });
+
+    test('nodal-floating-nets is raised by the solver but not returned from the pipeline', async () => {
+        const addSpy = jest.spyOn(WarnLogger.prototype, 'add');
+        try {
+            const result = await render(`${warningsPath}nodalFloatingNets.cst`);
+            const raisedCodes = addSpy.mock.calls.map(call => call[1]);
+            expect(raisedCodes).toContain(WarningCode.NodalFloatingNets);
+            expect(byCode(result.warnings, WarningCode.NodalFloatingNets)).toHaveLength(0);
+        } finally {
+            addSpy.mockRestore();
+        }
     });
 
     describe('returned warnings have stage and code', () => {

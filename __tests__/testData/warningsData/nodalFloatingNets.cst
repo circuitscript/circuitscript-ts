@@ -1,0 +1,29 @@
+from "std" import *
+
+v5 = supply("5V")
+gnd = dgnd()
+
+at v5
+wire down 100 right 100
+add res(1k)
+wire down 100
+add label("MID")
+wire down 100
+add res(1k)
+wire down 100
+to gnd
+
+# Not connected to any fixed voltage, so the solver skips it as floating
+iso_a = label("ISO_A")
+at iso_a
+wire right 100
+add res(1k)
+wire right 100
+add label("ISO_B")
+
+create scenario "floating island is skipped":
+    set_voltage(v5, 5)
+
+    evaluate()
+
+    expect(2.4 < voltage_net("MID") < 2.6)
