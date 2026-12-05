@@ -6,6 +6,7 @@
  */
 import { generateKiCadNetList, printTree } from "./export.js";
 import { ParserVisitor } from "../visitor.js";
+import { WarningCode, WarningStage } from "../objects/warnings.js";
 
 /**
  * Parse output handler class to handle different output formats after the
@@ -36,8 +37,8 @@ export class KiCadNetListOutputHandler extends ParseOutputHandler {
             const { tree: kiCadNetList, missingFootprints } = generateKiCadNetList(visitor.getNetList());
 
             missingFootprints.forEach(entry => {
-                console.log(
-                    `${entry.refdes} (${entry.instanceName}) does not have footprint`);
+                visitor.warnLogger.add(WarningStage.Export, WarningCode.ExportMissingFootprint,
+                    `${entry.refdes} (${entry.instanceName}) has no footprint assigned`);
             });
 
             visitor.environment.writeFileSync(outputPath, printTree(kiCadNetList));

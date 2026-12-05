@@ -42,7 +42,9 @@ import { CallableParameter as CallableArgument, ComplexType,
 import { CommonTokenStream, ParserRuleContext } from 'antlr4ng';
 import { BaseNamespace, DoubleDelimiter1, GlobalDocumentName, ParamKeys, 
     ReferenceTypes, TrailerArrayIndex, DefaultMaxNetRenameAttempts } from './globals.js';
-import { assertDefined, getOrThrow, ExecutionWarning, isReference, unwrapValue as unwrapValue } from "./utils.js";
+import { assertDefined, getOrThrow, isReference, unwrapValue as unwrapValue } from "./utils.js";
+import { WarningCode, WarningStage } from "./objects/warnings.js";
+import { WarnLogger } from "./objects/WarnLogger.js";
 import { linkBuiltInFunctions } from './builtinMethods.js';
 import { VERSION } from './version.js';
 import { BaseError, throwWithContext, RuntimeExecutionError } from './errors.js';
@@ -106,7 +108,7 @@ export class BaseVisitor extends CircuitScriptParserVisitor<unknown> {
     // Import filepaths found by the last resolveImportsAndLoad call
     importedFilepaths: string[] = [];
 
-    protected warnings:ExecutionWarning[] = [];
+    readonly warnLogger = new WarnLogger();
 
     settings: ExecutionSettings = { maxNetRenameAttempts: DefaultMaxNetRenameAttempts };
 
@@ -149,7 +151,7 @@ export class BaseVisitor extends CircuitScriptParserVisitor<unknown> {
             componentNamespace: '',
             silent,
             logger: this.logger,
-            warnings: this.warnings,
+            warnLogger: this.warnLogger,
             settings: this.settings,
             parent: null,
         });
@@ -533,10 +535,10 @@ export class BaseVisitor extends CircuitScriptParserVisitor<unknown> {
         if (ctxAnnotation && !createComponentNamespace){
             // Add warning if there is component namespace annotation but no 
             // component namespace decorator?
-            this.warnings.push({
-                ctx: ctx,
-                message: 'Component namespace decorator not specified, annotation comment is ignored.'
-            })
+            this.warnLogger.add(WarningStage.Execution,
+                WarningCode.ComponentNamespaceAnnotationIgnored,
+                'Component namespace decorator not specified, annotation comment is ignored.',
+                { ctx });
         }
         
         this.CommonCallableExpr(ctx, 
@@ -1959,7 +1961,7 @@ export class BaseVisitor extends CircuitScriptParserVisitor<unknown> {
             scopeLevel: this.getExecutor().scope.scopeLevel + 1,
             silent: currentExecutionContext.silent,
             logger: currentExecutionContext.logger,
-            warnings: currentExecutionContext.warnings,
+            warnLogger: currentExecutionContext.warnLogger,
             settings: currentExecutionContext.settings,
             parent: parentContext,
         });

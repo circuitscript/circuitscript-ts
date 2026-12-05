@@ -1,0 +1,17 @@
+from "std" import *
+
+def make():
+    u1 = create component:
+        pins:
+            1: "A"
+            2: "B"
+            3: "C"
+        arrange:
+            left: "A", "B"
+
+    at u1 pin 1
+    wire left 100
+    to res(1k) pin 1
+
+make()
+make()

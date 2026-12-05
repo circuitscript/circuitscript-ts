@@ -1,0 +1,330 @@
+import { jest } from '@jest/globals';
+import { mkdirSync, readFileSync } from 'fs';
+import { CharStream, CommonTokenStream, ParserRuleContext, ParseTree } from 'antlr4ng';
+import { getTestEnvironment, runScript } from './helpers';
+import { renderScriptCustom } from '../src/pipeline.js';
+import { RenderError } from '../src/errors.js';
+import { KiCadNetListOutputHandler, ParseOutputHandler } from '../src/render/KiCadNetListOutputHandler.js';
+import { KiCadSchOutputHandler } from '../src/render/KiCadSchOutputHandler.js';
+import { KiCadVersion } from '../src/render/KiCadSchGenerator.js';
+import { MainLexer } from '../src/lexer.js';
+import { CircuitScriptParser } from '../src/antlr/CircuitScriptParser.js';
+import { getLinePositionAsString } from '../src/utils.js';
+import {
+    ctxToWarningPosition, formatWarningPosition, formatWarnings, PipelineWarning,
+    sortAndDedupeWarnings, WarningCode, WarningStage
+} from '../src/objects/warnings.js';
+import { WarnLogger } from '../src/objects/WarnLogger.js';
+
+const tmpFolder = '__tests__/tmp';
+const renderPath = '__tests__/testData/renderData/';
+const warningsPath = '__tests__/testData/warningsData/';
+
+async function render(path: string, outputPaths: string[] = [],
+    parseHandlers: ParseOutputHandler[] = [], extraOptions: Record<string, unknown> = {}) {
+    const environment = getTestEnvironment();
+    await environment.prepareSVGEnvironment();
+    return renderScriptCustom(readFileSync(path, { encoding: 'utf8' }), outputPaths, {
+        dumpNets: false,
+        dumpData: false,
+        showStats: false,
+        environment,
+        inputPath: path,
+        ...extraOptions,
+    }, parseHandlers, []);
+}
+
+function byCode(warnings: PipelineWarning[], code: WarningCode): PipelineWarning[] {
+    return warnings.filter(w => w.code === code);
+}
+
+describe('pipeline warnings', () => {
+    beforeAll(() => {
+        mkdirSync(tmpFolder, { recursive: true });
+    });
+
+    describe('sortAndDedupeWarnings', () => {
+        const pos = { line: 1, column: 1, endLine: 1, endColumn: 5 };
+
+        test('removes duplicates and keeps entries that differ in fileName', () => {
+            const a: PipelineWarning = { stage: WarningStage.Layout, code: WarningCode.LayoutPinMisaligned, message: 'm', position: pos };
+            const result = sortAndDedupeWarnings([
+                a,
+                { ...a },
+                { ...a, fileName: 'other.cst' },
+            ]);
+            expect(result).toHaveLength(2);
+            expect(result[1].fileName).toEqual('other.cst');
+        });
+
+        test('orders by stage and keeps occurrence order within a stage', () => {
+            const result = sortAndDedupeWarnings([
+                { stage: WarningStage.Bom, code: WarningCode.BomNotPlaced, message: 'b1' },
+                { stage: WarningStage.Layout, code: WarningCode.LayoutPinMisaligned, message: 'l1' },
+                { stage: WarningStage.Execution, code: WarningCode.FunctionRedefined, message: 'e1' },
+                { stage: WarningStage.Layout, code: WarningCode.LayoutPinMisaligned, message: 'l2' },
+                { stage: WarningStage.Execution, code: WarningCode.FunctionRedefined, message: 'e2' },
+            ]);
+            expect(result.map(w => w.message)).toEqual(['e1', 'e2', 'l1', 'l2', 'b1']);
+        });
+    });
+
+    describe('formatWarnings', () => {
+        test('one line for a single warning, a list for several, stage printed once', () => {
+            const text = formatWarnings([
+                { stage: WarningStage.Execution, code: WarningCode.FunctionRedefined, message: 'e1' },
+                {
+                    stage: WarningStage.Layout, code: WarningCode.LayoutUnplacedPins, message: 'l1',
+                    fileName: 'a.cst', position: { line: 11, column: 1, endLine: 11, endColumn: 11 },
+                },
+                { stage: WarningStage.Layout, code: WarningCode.LayoutPinMisaligned, message: 'l2' },
+            ]);
+            expect(text).toBe([
+                'Execution: e1',
+                'Layout:',
+                '- l1 at a.cst:11:1-11:11',
+                '- l2',
+            ].join('\n'));
+        });
+
+        test('uses display labels for nodal analysis and BOM', () => {
+            const text = formatWarnings([
+                { stage: WarningStage.NodalAnalysis, code: WarningCode.NodalGndNotSet, message: 'n1' },
+                { stage: WarningStage.Bom, code: WarningCode.BomNotPlaced, message: 'b1' },
+            ]);
+            expect(text).toBe('Nodal analysis: n1\nBOM: b1');
+        });
+
+        test('returns an empty string when there are no warnings', () => {
+            expect(formatWarnings([])).toBe('');
+        });
+    });
+
+    describe('WarnLogger', () => {
+        test('add() stores entries in order and sets only the options given', () => {
+            const warnLogger = new WarnLogger();
+            warnLogger.add(WarningStage.Bom, WarningCode.BomNotPlaced, 'b1');
+            warnLogger.add(WarningStage.Layout, WarningCode.LayoutUnplacedPins, 'l1', {
+                fileName: 'a.cst', metadata: { pins: ['3'] },
+            });
+
+            expect(warnLogger.count).toBe(2);
+            expect(warnLogger.getWarnings()).toEqual([
+                { stage: WarningStage.Bom, code: WarningCode.BomNotPlaced, message: 'b1' },
+                {
+                    stage: WarningStage.Layout, code: WarningCode.LayoutUnplacedPins, message: 'l1',
+                    fileName: 'a.cst', metadata: { pins: ['3'] },
+                },
+            ]);
+        });
+
+        test('finalize() sorts, dedupes and leaves the logged entries untouched', () => {
+            const warnLogger = new WarnLogger();
+            warnLogger.add(WarningStage.Bom, WarningCode.BomNotPlaced, 'b1');
+            warnLogger.add(WarningStage.Execution, WarningCode.FunctionRedefined, 'e1');
+            warnLogger.add(WarningStage.Execution, WarningCode.FunctionRedefined, 'e1');
+
+            expect(warnLogger.finalize().map(w => w.message)).toEqual(['e1', 'b1']);
+            expect(warnLogger.count).toBe(3);
+            expect(warnLogger.getWarnings()[0].message).toBe('b1');
+        });
+    });
+
+    describe('returned warnings have stage and code', () => {
+        test('frame-unknown-property', async () => {
+            const result = await render(`${renderPath}script102.cst`);
+            const found = byCode(result.warnings, WarningCode.FrameUnknownProperty);
+            expect(found.length).toBeGreaterThan(0);
+            found.forEach(w => expect(w.stage).toEqual(WarningStage.Execution));
+        });
+
+        test('layout-unplaced-pins with metadata', async () => {
+            const result = await render(`${warningsPath}unplacedPins.cst`);
+            const found = byCode(result.warnings, WarningCode.LayoutUnplacedPins);
+            expect(found).toHaveLength(1);
+
+            const w = found[0];
+            expect(w.stage).toEqual(WarningStage.Layout);
+            expect(w.metadata).toBeDefined();
+            const refdes = w.metadata!.refdes;
+            expect(typeof refdes).toEqual('string');
+            expect(w.metadata).toEqual({
+                instanceName: 'COMP-1',
+                refdes,
+                // create component names its single unit 'unit'
+                unitId: 'unit',
+                pins: ['3'],
+            });
+            expect(w.message.startsWith(refdes as string)).toBe(true);
+            expect(w.message.endsWith('has unplaced pins: 3')).toBe(true);
+            expect(w.position).toBeDefined();
+        });
+
+        test('layout-unplaced-pins set only by layout', async () => {
+            const result = await render(`${warningsPath}unplacedPinsNoWire.cst`);
+            expect(byCode(result.warnings, WarningCode.LayoutUnplacedPins)).toHaveLength(1);
+        });
+
+        test('layout-unplaced-pins for instances created in a function', async () => {
+            const result = await render(`${warningsPath}unplacedPinsInFunction.cst`);
+            const found = byCode(result.warnings, WarningCode.LayoutUnplacedPins);
+            expect(found).toHaveLength(2);
+            expect(new Set(found.map(w => w.metadata!.refdes)).size).toEqual(2);
+            expect(found.map(w => w.metadata!.instanceName).sort())
+                .toEqual(['make-0.COMP-1', 'make-1.COMP-1']);
+        });
+
+        test('refdes-placeholder-not-indexed', async () => {
+            const result = await render(`${renderPath}script142.cst`);
+            const found = byCode(result.warnings, WarningCode.RefdesPlaceholderNotIndexed);
+            expect(found.length).toBeGreaterThan(0);
+            found.forEach(w => expect(w.stage).toEqual(WarningStage.Annotation));
+        });
+
+        test('function-redefined', async () => {
+            const result = await render(`${warningsPath}functionRedefined.cst`);
+            const found = byCode(result.warnings, WarningCode.FunctionRedefined);
+            expect(found.length).toBeGreaterThan(0);
+            found.forEach(w => expect(w.stage).toEqual(WarningStage.Execution));
+        });
+    });
+
+    test('BOM warnings', async () => {
+        const result = await render('__tests__/testData/bomData/script3.cst', [], [], { enableBom: true });
+        const missing = byCode(result.warnings, WarningCode.BomMissingValues);
+        const notPlaced = byCode(result.warnings, WarningCode.BomNotPlaced);
+        expect(missing.some(w => w.message.includes('R2'))).toBe(true);
+        expect(notPlaced).toHaveLength(1);
+        expect(notPlaced[0].message).toContain('R3');
+        [...missing, ...notPlaced].forEach(w => expect(w.stage).toEqual(WarningStage.Bom));
+    });
+
+    test('renderScriptCustom makes no console output', async () => {
+        const logSpy = jest.spyOn(console, 'log').mockImplementation(() => undefined);
+        const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+        const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+        try {
+            const result = await render(`${renderPath}script102.cst`);
+            expect(result.warnings.length).toBeGreaterThan(0);
+            expect(logSpy).not.toHaveBeenCalled();
+            expect(warnSpy).not.toHaveBeenCalled();
+            expect(errorSpy).not.toHaveBeenCalled();
+        } finally {
+            logSpy.mockRestore();
+            warnSpy.mockRestore();
+            errorSpy.mockRestore();
+        }
+    });
+
+    describe('returned warnings are serialisable', () => {
+        test('position replaces ctx', async () => {
+            const result = await render(`${renderPath}script102.cst`);
+            result.warnings.forEach(w => expect('ctx' in w).toBe(false));
+
+            const w = byCode(result.warnings, WarningCode.FrameUnknownProperty)[0];
+            expect(w.position).toBeDefined();
+            const { line, column, endLine, endColumn } = w.position!;
+            [line, column, endLine, endColumn].forEach(v => expect(typeof v).toEqual('number'));
+            expect(() => JSON.stringify(result.warnings)).not.toThrow();
+        });
+
+        test('formatted position matches getLinePositionAsString', async () => {
+            const path = `${renderPath}script102.cst`;
+            const { visitor } = await runScript(readFileSync(path, { encoding: 'utf8' }), path);
+            const withCtx = visitor.getWarnings().filter(w => w.ctx);
+            expect(withCtx.length).toBeGreaterThan(0);
+            withCtx.forEach(w => {
+                expect(formatWarningPosition(ctxToWarningPosition(w.ctx!)!))
+                    .toEqual(getLinePositionAsString(w.ctx!));
+            });
+        });
+
+        test('formatted position matches for a multi-line ctx', () => {
+            const script = readFileSync(`${warningsPath}unplacedPins.cst`, { encoding: 'utf8' });
+            const lexer = new MainLexer(CharStream.fromString(script));
+            const parser = new CircuitScriptParser(new CommonTokenStream(lexer));
+            parser.removeErrorListeners();
+            const tree = parser.script();
+
+            const findMultiLine = (node: ParseTree): ParserRuleContext | null => {
+                if (node instanceof ParserRuleContext && node.start && node.stop
+                    && node.start.line !== node.stop.line && node.getText().includes('create')) {
+                    return node;
+                }
+                for (let i = 0; i < node.getChildCount(); i++) {
+                    const found = findMultiLine(node.getChild(i)!);
+                    if (found) return found;
+                }
+                return null;
+            };
+
+            /* Search the statements below the root so the match is the
+               `create component:` statement, not the whole script. */
+            let ctx: ParserRuleContext | null = null;
+            for (let i = 0; i < tree.getChildCount() && !ctx; i++) {
+                ctx = findMultiLine(tree.getChild(i)!);
+            }
+            expect(ctx).not.toBeNull();
+            expect(ctx!.start!.line).not.toEqual(ctx!.stop!.line);
+            expect(formatWarningPosition(ctxToWarningPosition(ctx!)!))
+                .toEqual(getLinePositionAsString(ctx!));
+        });
+    });
+
+    test('thrown RenderError carries warnings', async () => {
+        let caught: unknown;
+        try {
+            await render(`${renderPath}script102.cst`, [`${tmpFolder}/warnings-test.xyz`], []);
+        } catch (err) {
+            caught = err;
+        }
+        expect(caught).toBeInstanceOf(RenderError);
+        const warnings = (caught as RenderError).warnings;
+        expect(warnings).toBeDefined();
+        const w = byCode(warnings!, WarningCode.FrameUnknownProperty)[0];
+        expect(w).toBeDefined();
+        expect(w.position).toBeDefined();
+        expect('ctx' in w).toBe(false);
+    });
+
+    describe('layout-unplaced-pins without layout (.net output)', () => {
+        test('single instance', async () => {
+            const result = await render(`${warningsPath}unplacedPins.cst`,
+                [`${tmpFolder}/unplaced.net`], [new KiCadNetListOutputHandler()]);
+            const found = byCode(result.warnings, WarningCode.LayoutUnplacedPins);
+            expect(found).toHaveLength(1);
+            expect(found[0].metadata!.refdes).not.toBeNull();
+        });
+
+        test('layout is skipped: no wire means no unplaced-pin report', async () => {
+            const result = await render(`${warningsPath}unplacedPinsNoWire.cst`,
+                [`${tmpFolder}/unplaced-nowire.net`], [new KiCadNetListOutputHandler()]);
+            expect(byCode(result.warnings, WarningCode.LayoutUnplacedPins)).toHaveLength(0);
+        });
+
+        test('instances created in a function', async () => {
+            const result = await render(`${warningsPath}unplacedPinsInFunction.cst`,
+                [`${tmpFolder}/unplaced-fn.net`], [new KiCadNetListOutputHandler()]);
+            const found = byCode(result.warnings, WarningCode.LayoutUnplacedPins);
+            expect(found).toHaveLength(2);
+            expect(found.map(w => w.metadata!.instanceName).sort())
+                .toEqual(['make-0.COMP-1', 'make-1.COMP-1']);
+
+            const roundTrip = JSON.parse(JSON.stringify(result.warnings)) as PipelineWarning[];
+            expect(byCode(roundTrip, WarningCode.LayoutUnplacedPins).map(w => w.metadata))
+                .toEqual(found.map(w => w.metadata));
+        });
+    });
+
+    test('export-missing-footprint for .kicad_sch', async () => {
+        const environment = getTestEnvironment();
+        const result = await render(`${warningsPath}noFootprint.cst`,
+            [`${tmpFolder}/nofp.kicad_sch`],
+            [new KiCadSchOutputHandler(KiCadVersion.V9, environment.getPackageVersion())]);
+        const found = byCode(result.warnings, WarningCode.ExportMissingFootprint);
+        expect(found).toHaveLength(1);
+        expect(found[0].stage).toEqual(WarningStage.Export);
+        expect(found[0].message.endsWith('(2 pins) has no footprint assigned')).toBe(true);
+        expect(found[0].position).toBeDefined();
+    });
+});

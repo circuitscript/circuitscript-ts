@@ -10,6 +10,7 @@ import { ParseOutputHandler } from './KiCadNetListOutputHandler.js';
 import { KiCadSchGenerator, KiCadVersion } from './KiCadSchGenerator.js';
 import { SheetFrame } from './layout.js';
 import { ParserVisitor } from '../visitor.js';
+import { WarningCode, WarningStage } from '../objects/warnings.js';
 
 export { KiCadVersion } from './KiCadSchGenerator.js';
 
@@ -31,7 +32,6 @@ export class KiCadSchOutputHandler extends ParseOutputHandler {
         if (outputPath !== null && fileExtension === 'kicad_sch') {
             const sheetFrames = extra ?? [];
 
-            const missingFootprint: { line: number; col: number; text: string }[] = [];
             for (const sheet of sheetFrames) {
                 for (const rc of sheet.components) {
                     const comp = rc.component;
@@ -43,26 +43,12 @@ export class KiCadSchOutputHandler extends ParseOutputHandler {
 
                     if (comp.assignedRefDes !== null && !comp.parameters.has('footprint')) {
                         const origin = comp.getFirstCtxReference(true) ?? undefined;
-                        let location = '?';
-                        let line = 0, col = 0;
-                        if (origin) {
-                            const { filePath, ctx } = origin;
-                            line = ctx.start?.line ?? 0;
-                            col = (ctx.start?.column ?? 0) + 1;
-                            location = filePath
-                                ? `${filePath}:${line}:${col}`
-                                : `line ${line}:${col}`;
-                        }
-                        const pinCount = comp.pins.size;
-                        missingFootprint.push({ line, col, text: `  ${comp.assignedRefDes} (${pinCount} pin${pinCount !== 1 ? 's' : ''}) - ${location}` });
+                        const n = comp.pins.size;
+                        visitor.warnLogger.add(WarningStage.Export, WarningCode.ExportMissingFootprint,
+                            `${comp.assignedRefDes} (${n} pin${n !== 1 ? 's' : ''}) has no footprint assigned`,
+                            { ctx: origin?.ctx, fileName: origin?.filePath });
                     }
                 }
-            }
-            if (missingFootprint.length > 0) {
-                missingFootprint.sort((a, b) => a.line !== b.line ? a.line - b.line : a.col - b.col);
-                console.warn(
-                    `Warning: the following components have no footprint assigned:\n${missingFootprint.map(e => e.text).join('\n')}`
-                );
             }
 
             const generator = new KiCadSchGenerator(this.version, this.circuitscriptVersion);

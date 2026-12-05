@@ -26,6 +26,7 @@ import { ComponentPinNet, ImportedLibrary } from "./objects/types.js";
 import { ERCReportItem, ERCSeverity } from "./rules-check/rules.js";
 import { PinId, PinIdType } from "./objects/PinDefinition.js";
 import { ComponentMeta, FrameMeta } from "./render/generateOutputMetadata.js";
+import type { PipelineWarning } from "./objects/warnings.js";
 
 export enum JSModuleType {
     CommonJs = 'cjs',
@@ -151,6 +152,10 @@ export type RenderScriptReturn = {
        generateFrameMetadata. */
     frameExtra: FrameMeta[] | null,
     errors: BaseError[],
+    /* Sorted by stage and deduplicated. Entries carry `position` instead of
+       `ctx`, so they are serialisable. Set even when `errors` is non-empty.
+       ERC findings live in `ercResults`; BOM issues appear here and in `bomWarnings`. */
+    warnings: PipelineWarning[],
     /* Import filepaths resolved for this render, relative to the environment's
        current directory. Set even when the render has errors. */
     importedFiles?: string[],

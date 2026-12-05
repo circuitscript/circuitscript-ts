@@ -1,0 +1,12 @@
+from "std" import *
+
+u1 = create component:
+    pins:
+        1: "A"
+        2: "B"
+        3: "C"
+    arrange:
+        left: "A", "B"
+
+at u1 pin 1
+wire left 100

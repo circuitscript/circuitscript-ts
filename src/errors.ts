@@ -12,6 +12,7 @@
 import { Token, ParserRuleContext } from "antlr4ng";
 import { Wire } from "./objects/Wire.js";
 import { getLinePositionAsAtString } from "./utils.js";
+import type { PipelineWarning } from "./objects/warnings.js";
 
 /**
  * Errors that have a ParserRuleContext associated.
@@ -81,6 +82,8 @@ export function throwWithTokenRange(message: string, startToken: Token, endToken
 
 export class RenderError extends Error {
     public stage?: string;
+    // Finalized warnings collected up to the failure (set by renderScriptCustom)
+    public warnings?: PipelineWarning[];
 
     constructor(message: string, stage?: string, options?:ErrorOptions) {
         super(message, options);
@@ -158,6 +161,6 @@ export function printErrorChain(error: Error): void {
     useErrors.reverse();
 
     for (const err of useErrors) {
-        console.log("  " + err.toString());
+        console.error("  " + err.toString());
     }
 }

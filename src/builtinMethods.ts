@@ -9,7 +9,7 @@ import { BaseVisitor } from "./BaseVisitor.js";
 import { ExecutionContext } from "./execute.js";
 import { HighImpedanceValue, HIGH_IMPEDANCE, NumericValue, numeric, resolveToNumericValue } from "./objects/NumericValue.js";
 import { CallableParameter, CFunctionEntry, ImportedLibrary, NetTypes } from "./objects/types.js";
-import { assertDefined, getLinePositionAsAtString, getOrThrow, unwrapValue } from "./utils.js";
+import { assertDefined, getOrThrow, unwrapValue } from "./utils.js";
 import { RuntimeExecutionError, ScenarioRuntimeError } from "./errors.js";
 import { BaseNamespace, ComponentTypes, GlobalDocumentName } from "./globals.js";
 import { ClassComponent } from "./objects/ClassComponent.js";
@@ -22,6 +22,7 @@ import { PercentageValue } from "./objects/PercentageValue.js";
 import { ComponentBehavior } from "./behavior.js";
 import { calculateNodeVoltages, calculateNetResistance } from "./render/nodal-analysis.js";
 import { Scenario } from "./objects/Scenario.js";
+import { WarningCode, WarningStage } from "./objects/warnings.js";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any --  heterogeneous builtin signatures; each impl validates its own args at runtime
 const builtInFunctions: [name: string, impl: ((args: any) => any) | null][] = [
@@ -433,10 +434,8 @@ export function linkScenarioFunctions(context: ExecutionContext, visitor: BaseVi
 
         const netVoltage = scenario.solvedVoltages.get(net);
         if (netVoltage instanceof NumericValue) {
-            const linePosition = visitor.functionCallCtx ?
-                `${getLinePositionAsAtString(visitor.functionCallCtx)}` : '';
-
-            console.log(`Warning ${linePosition}: net already has voltage set`);
+            visitor.warnLogger.add(WarningStage.Scenario, WarningCode.ScenarioVoltageAlreadySet,
+                'Net already has voltage set', { ctx: visitor.functionCallCtx });
         }
 
         scenario.sourceVoltages.set(net, voltage);
@@ -546,6 +545,8 @@ export function linkScenarioFunctions(context: ExecutionContext, visitor: BaseVi
     });
 
     context.createFunction(BaseNamespace, 'evaluate', (_params) => {
+        // Captured once: behavior evaluation overwrites functionCallCtx
+        const evalCtx = visitor.functionCallCtx;
         const scope = visitor.getScope();
         const scenario = assertDefined(visitor.getExecutor().resolveScenario(), "No active scenario");
 
@@ -604,7 +605,9 @@ export function linkScenarioFunctions(context: ExecutionContext, visitor: BaseVi
             const { netVoltages, conductance } = calculateNodeVoltages(
                 scope.netMap, scenario.sourceVoltages,
                 scenario.voltageSourceBranches,
-                scenario.driveConstraints);
+                scenario.driveConstraints,
+                (code: WarningCode, message: string) => visitor.warnLogger.add(
+                    WarningStage.NodalAnalysis, code, message, { ctx: evalCtx }));
 
             scenario.lastConductance = conductance;
 

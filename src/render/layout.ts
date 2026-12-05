@@ -30,17 +30,21 @@ import { milsToMM, UnitDimension } from '../helpers.js';
 import { NumericValue, numeric, roundValue } from '../objects/NumericValue.js';
 import { generateLayoutPinDefinition, getWireName, RenderItemType } from './graph.js';
 import { NetClass } from 'src/objects/NetClass.js';
+import { WarningCode, WarningStage } from '../objects/warnings.js';
+import { WarnLogger } from '../objects/WarnLogger.js';
 
 export class LayoutEngine {
 
     logger: Logger;
 
-    layoutWarnings: string[] = [];
+    warnLogger: WarnLogger;
 
     showBaseFrame = false;
 
-    constructor(logger:Logger, options: { showBaseFrame: boolean } = { showBaseFrame: false }) {
+    constructor(logger:Logger, options: { showBaseFrame: boolean } = { showBaseFrame: false },
+        warnLogger: WarnLogger = new WarnLogger()) {
         this.logger = logger;
+        this.warnLogger = warnLogger;
 
         const { showBaseFrame = false } = options ?? {};
 
@@ -1279,7 +1283,8 @@ export class LayoutEngine {
                         if (node1 instanceof RenderWire &&
                             node2 instanceof RenderComponent) {
                             const refdes = node2.component.assignedRefDes;
-                            this.layoutWarnings.push(`component ${refdes} may not be placed correctly at pin ${pin2}`);
+                            this.warnLogger.add(WarningStage.Layout, WarningCode.LayoutPinMisaligned,
+                                `Component ${refdes} may not be placed correctly at pin ${pin2}`);
                         }
                     }
                 }
@@ -1493,12 +1498,6 @@ export class LayoutEngine {
         } else {
             this.print(this.padLevel(depth), 'no nodes floating relative to', item);
         }
-    }
-
-    printWarnings(): void {
-        this.layoutWarnings.forEach(message => {
-            console.log('Warning: ' + message);
-        });
     }
 }
 

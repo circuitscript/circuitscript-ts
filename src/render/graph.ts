@@ -19,6 +19,8 @@ import { numeric } from "../objects/NumericValue.js";
 import { Logger } from "../logger.js";
 import { getPinDefinition, PinId } from "../objects/PinDefinition.js";
 import { Styles } from "src/styles.js";
+import { WarningCode, WarningStage } from "../objects/warnings.js";
+import type { WarnLogger } from "../objects/WarnLogger.js";
 
 export class NetGraph {
 
@@ -471,10 +473,42 @@ export function generateLayoutPinDefinition(componentUnit: ComponentUnit): Symbo
 
     if (unplacedPins.length > 0) {
         componentUnit._unplacedPins = unplacedPins;
-        console.warn("Warning: There are unplaced pins: " + unplacedPins);
     }
 
     return symbolPinDefinitions;
+}
+
+/* One layout-unplaced-pins warning per unit with unplaced pins. Run after
+   annotation so refdes and (post-merge) instance names are final. */
+export function collectUnplacedPinWarnings(instances: ClassComponent[], warnLogger: WarnLogger): void {
+    for (const component of instances) {
+        for (const unit of component.units) {
+            if (unit._unplacedPins.length === 0) {
+                continue;
+            }
+
+            const refdes = component.getRefDesString();
+            let name = refdes ?? component.instanceName;
+            if (component.units.length > 1) {
+                name += ` (unit ${unit.unitId})`;
+            }
+
+            const pins = unit._unplacedPins.map(p => p.toString());
+            const origin = component.getFirstCtxReference(true);
+
+            warnLogger.add(WarningStage.Layout, WarningCode.LayoutUnplacedPins,
+                `${name} has unplaced pins: ${pins.join(', ')}`, {
+                    ctx: origin?.ctx,
+                    fileName: origin?.filePath,
+                    metadata: {
+                        instanceName: component.instanceName,
+                        refdes,
+                        unitId: unit.unitId,
+                        pins,
+                    },
+                });
+        }
+    }
 }
 
 

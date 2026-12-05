@@ -104,16 +104,6 @@ export function generateBom(
     });
 
     if (verbose) {
-        for (const [key, items] of missingValues) {
-            const sortedItems = items.sort();
-            console.log(`Warning: Missing values for parameters: ${key}:\n  ${sortedItems.join(", ")}`);
-        }
-
-        if (unplacedItems.length > 0) {
-            const sortedUnplaced = unplacedItems.sort();
-            console.log(`Not placed: ${sortedUnplaced.join(", ")}`);
-        }
-
         console.log(`Total items: ${resultRows.length}`);
     }
 

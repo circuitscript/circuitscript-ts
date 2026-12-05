@@ -7,6 +7,8 @@
 import { ComponentTypes } from "./globals.js";
 import { ClassComponent } from "./objects/ClassComponent.js";
 import { NumericValue } from "./objects/NumericValue.js"
+import { WarningCode, WarningStage } from "./objects/warnings.js";
+import type { WarnLogger } from "./objects/WarnLogger.js";
 
 export type ConditionNode = {
     // Parameter key to compare with
@@ -111,7 +113,8 @@ export function extractPartConditions(conditionBranches: ConditionNode[][]): Par
     return partConditions;
 }
 
-export function partMatchesConditions(instance: ClassComponent, partConditions: PartConditions[]): string[] | undefined {
+export function partMatchesConditions(instance: ClassComponent, partConditions: PartConditions[],
+    warnLogger?: WarnLogger): string[] | undefined {
     for (let i = 0; i < partConditions.length; i++) {
         const { endValue, conditions } = partConditions[i];
 
@@ -125,7 +128,8 @@ export function partMatchesConditions(instance: ClassComponent, partConditions: 
                 useKey = key.value;
             } else {
                 // Other types not supported yet, quit matching.
-                console.log('key type not supported', key);
+                warnLogger?.add(WarningStage.Execution, WarningCode.PartConditionUnsupportedKey,
+                    `Part condition key '${key.value}' of type '${key.type}' is not supported`);
                 return true;
             }
 
@@ -167,11 +171,12 @@ export function partMatchesConditions(instance: ClassComponent, partConditions: 
     }
 }
 
-export function applyPartConditions(instances: ClassComponent[], paramKeys: string[], partConditions: PartConditions[]): void {
+export function applyPartConditions(instances: ClassComponent[], paramKeys: string[], partConditions: PartConditions[],
+    warnLogger?: WarnLogger): void {
     instances.forEach(item => {
         // get the params
         if (item.typeProp !== ComponentTypes.graphic) {
-            const matchedResult = partMatchesConditions(item, partConditions);
+            const matchedResult = partMatchesConditions(item, partConditions, warnLogger);
 
             if (matchedResult !== undefined) {
                 // console.log(item.instanceName, matchedResult);

@@ -252,37 +252,6 @@ export function getBlockTypeString(type: BlockTypes): string {
     return returnValue;
 }
 
-export type ExecutionWarning = {
-    message: string;
-    fileName?: string;
-    ctx?: ParserRuleContext;
-};
-
-export function printWarnings(warnings: ExecutionWarning[]): void {
-    const warningMessages: string[] = [];
-
-    warnings.forEach(item => {
-        const { message } = item;
-
-        const linePosition = getLinePositionAsAtString(item.ctx);
-
-        const parts = [message];
-
-        if (linePosition !== null) {
-            parts.push(linePosition);
-        }
-
-        const finalMessage = parts.join(' ');
-        if (warningMessages.indexOf(finalMessage) === -1) {
-            warningMessages.push(finalMessage);
-        }
-    });
-
-    warningMessages.forEach(message => {
-        console.log(`Warning: ${message}`);
-    });
-}
-
 /**
  * Unwraps the value if it is a reference
  * @param value

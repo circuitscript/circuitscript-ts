@@ -10,7 +10,9 @@ import { ComponentTypes, Delimiter1, FrameType, GeneratedNetPrefix, GlobalNames,
     ReferenceTypes, 
     SymbolPinSide} from './globals.js';
 import { BlockTypes } from "./objects/BlockTypes.js";
-import { assertDefined, ExecutionWarning, getOrThrow } from "./utils.js";
+import { assertDefined, getOrThrow } from "./utils.js";
+import { WarningCode, WarningStage } from "./objects/warnings.js";
+import type { WarnLogger } from "./objects/WarnLogger.js";
 import { ClassComponent, ComponentUnit, ModuleComponent } from './objects/ClassComponent.js';
 import { ActiveObject, ExecutionScope, FrameAction, 
     SequenceAction,
@@ -59,7 +61,7 @@ export interface ExecutionContextOptions {
     scopeLevel?: number;
     silent?: boolean;
     logger: Logger;
-    warnings: ExecutionWarning[];
+    warnLogger: WarnLogger;
     settings: ExecutionSettings;
     parent: ExecutionContext | null;
 };
@@ -125,7 +127,7 @@ export class ExecutionContext {
     // wire that it is connected to.
     componentAngleFollowsWire = true;
 
-    warnings: ExecutionWarning[] = [];
+    warnLogger: WarnLogger;
 
     settings: ExecutionSettings;
 
@@ -144,7 +146,7 @@ export class ExecutionContext {
         scopeLevel = 0,
         silent = false,
         logger,
-        warnings,
+        warnLogger,
         settings,
         parent,
     }: ExecutionContextOptions) {
@@ -169,15 +171,7 @@ export class ExecutionContext {
 
         this.log(`create new execution context, namespace: ${this.namespace}, name: ${this.name}, netNamespace: ${netNamespace}, componentNamespace: ${this.componentNamespace}, level: ${this.scope.scopeLevel}`);
         this.parentContext = parent;
-        this.warnings = warnings;
-    }
-
-    logWarning(message: string, context?: ParserRuleContext, fileName?: string): void {
-        this.warnings.push({
-            message, 
-            ctx: context,
-            fileName,
-        })
+        this.warnLogger = warnLogger;
     }
 
     /** True if log() output goes anywhere (logger enabled or console not
@@ -463,7 +457,7 @@ export class ExecutionContext {
                 pins.forEach(pin => {
                     if (arrangePropPins.find(id => id.equals(pin.id)) === undefined) {
                         // Pin not found in the arrange props, show a warning
-                        this.logWarning(`Pin ${pin.id} is not specified in arrange property`);
+                        this.warnLogger.add(WarningStage.Execution, WarningCode.ArrangePinMissing, `Pin ${pin.id} is not specified in arrange property`);
                     }
                 });
 
@@ -549,7 +543,7 @@ export class ExecutionContext {
                 }
 
                 // Does not match anything
-                this.logWarning(`Item in arrange list does not match pin definition: ${pinId}`);
+                this.warnLogger.add(WarningStage.Execution, WarningCode.ArrangePinUnknown, `Item in arrange list does not match pin definition: ${pinId}`);
             }
 
             arrangeProps.set(arrangeKey, resolvedPinIds);
@@ -646,7 +640,7 @@ export class ExecutionContext {
                         seenIds.push(item);
                         uniqueItems.push(item);
                     } else {
-                        this.logWarning(`Pin ${item.toString()} specified more than once in arrange property`);
+                        this.warnLogger.add(WarningStage.Execution, WarningCode.ArrangePinDuplicate, `Pin ${item.toString()} specified more than once in arrange property`);
                     }
                 } else {
                     // Otherwise if not numeric value, then probably
@@ -1371,7 +1365,8 @@ export class ExecutionContext {
                 existingEntry.source = source;
             } else {
                 this.log(`function is already defined: ${functionName}`);
-                console.log(`WARNING: function is already defined ${functionName}`);
+                this.warnLogger.add(WarningStage.Execution, WarningCode.FunctionRedefined,
+                    `Function is already defined: ${functionName}`, { ctx: source });
                 // throw new RuntimeExecutionError('Function is already defined');
             }
         } else {

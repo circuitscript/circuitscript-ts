@@ -16,6 +16,7 @@ import { renderScript, renderScriptCustom } from '../src/pipeline.js';
 import { generateAnnotatedFiles, AnnotationOutputFile } from '../src/annotate/DefaultPostAnnotationCallback.js';
 import { mkdirSync, rmSync, copyFileSync, readdirSync, statSync } from 'fs';
 import { join, resolve, basename } from 'path';
+import { WarningCode, WarningStage } from '../src/objects/warnings.js';
 
 const SCRIPT_PATH = '__tests__/testData/annotateData/main.cst';
 
@@ -613,6 +614,22 @@ describe('Refdes annotation: clashes', () => {
             ]);
         });
 
+        test('script4: reserve warning is logged once and updated with the final refdes', async () => {
+            const { visitor } = await runScript(load('script4'), dir + 'x.cst', true, mode);
+            const warnings = visitor.getWarnings();
+            expect(warnings).toHaveLength(1);
+
+            const [w] = warnings;
+            expect(w.stage).toBe(WarningStage.Annotation);
+            expect(w.code).toBe(WarningCode.RefdesReserveFailed);
+            expect(w.message).not.toContain('%PLACEHOLDER%');
+            expect(w.metadata?.instanceName).toEqual(expect.any(String));
+
+            // metadata.refdes is the refdes behind the placeholder named in the message
+            const named = w.message.match(/new placeholder '([^']+)_'/)?.[1];
+            expect(String(w.metadata?.refdes).startsWith(named as string)).toBe(true);
+        });
+
         /* The placeholder named in the warning matches the refdes the second
            site is given. The existing comment is not rewritten; the warning
            prompts the user to change it. */
@@ -726,8 +743,12 @@ describe('generateAnnotatedFiles', () => {
         await renderScriptCustom(before.get('main.cst')!, [], {
             dumpNets: false, dumpData: false, showStats: false,
             environment: env, inputPath: inputA, updateSource: true,
-        }, [], [async (...args) => {
-            const res = await generateAnnotatedFiles(...args, { skipCacheSideEffects: true });
+        }, [], [async (options, scriptData, tree, tokens, componentLinks,
+            componentNamespaceLinks, importedLibraries, environment) => {
+            // Callbacks also receive a 9th warnLogger argument, so don't forward ...args
+            const res = await generateAnnotatedFiles(options, scriptData, tree, tokens,
+                componentLinks, componentNamespaceLinks, importedLibraries, environment,
+                { skipCacheSideEffects: true });
             generated = res.files;
         }]);
 

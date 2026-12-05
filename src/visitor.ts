@@ -94,7 +94,9 @@ import { BusMainPinName, ColorScheme, ComponentTypes, Defaults, ValidSubtypes, D
     WireAutoDirection,
     defaultPinIdTextSize, RefdesAssignmentMode, RefdesModes, GeneratedNetPrefix} from './globals.js';
 import { BlockTypes } from "./objects/BlockTypes.js";
-import { assertDefined, getOrThrow, ExecutionWarning, getLinePositionAsString, unwrapValue } from "./utils.js";
+import { assertDefined, getOrThrow, getLinePositionAsString, unwrapValue } from "./utils.js";
+import { WarningCode, WarningStage } from "./objects/warnings.js";
+import type { PipelineWarning } from "./objects/warnings.js";
 import { Net } from './objects/Net.js';
 import { GraphicExprCommand, PlaceHolderCommands, SymbolDrawingCommands } from './render/draw_symbols.js';
 import { BaseVisitor, OnErrorHandler } from './BaseVisitor.js';
@@ -588,10 +590,8 @@ export class ParserVisitor extends BaseVisitor {
             }
 
             if (arrangedPinIds.indexOf(pinId) !== -1) {
-                this.warnings.push({
-                    message: `Pin ${pinId} specified more than once`,
-                    ctx,
-                });
+                this.warnLogger.add(WarningStage.Execution, WarningCode.ArrangePinDuplicate,
+                    `Pin ${pinId} specified more than once`, { ctx });
             }
 
             arrangedPinIds.push(pinId);
@@ -2623,11 +2623,10 @@ export class ParserVisitor extends BaseVisitor {
 
         if (useObject instanceof Frame
             && !(Object.values(FrameParamKeys) as string[]).includes(firstId)) {
-            this.warnings.push({
-                message: `Unknown frame property "..${firstId}" is not a recognized frame/sheet `
+            this.warnLogger.add(WarningStage.Execution, WarningCode.FrameUnknownProperty,
+                `Unknown frame property "..${firstId}" is not a recognized frame/sheet `
                     + `parameter and will be ignored`,
-                ctx,
-            });
+                { ctx });
         }
 
         if (useObject instanceof Frame && firstId === FrameParamKeys.PlaceDefault) {
@@ -2993,7 +2992,7 @@ export class ParserVisitor extends BaseVisitor {
 
         // Get all components
         const instances = this.getScope().getInstances();
-        applyPartConditions(instances, paramKeys, partConditions);
+        applyPartConditions(instances, paramKeys, partConditions, this.warnLogger);
     }
 
     visitPart_match_block = (ctx: Part_match_blockContext): void => {
@@ -3488,8 +3487,8 @@ export class ParserVisitor extends BaseVisitor {
         const mainFile = this.filePathStack[0];
         const annotater = mainFile
             ? new ComponentAnnotater(filePath => this.environment.relative(
-                this.environment.dirname(mainFile), filePath), refdesMode, this.logger)
-            : new ComponentAnnotater(undefined, refdesMode, this.logger);
+                this.environment.dirname(mainFile), filePath), refdesMode, this.logger, this.warnLogger)
+            : new ComponentAnnotater(undefined, refdesMode, this.logger, this.warnLogger);
         const instances = this.getScope().instances;
         const toAnnotate: ClassComponent[] = [];
 
@@ -3513,11 +3512,10 @@ export class ParserVisitor extends BaseVisitor {
                 const firstCtx = instance.getFirstCtxReference() as CtxReference;
                 if (firstCtx && firstCtx.indexedStack.length === 0 && instance.placeHolderRefDes) {
                     const normalRefDes = instance.placeHolderRefDes.base();
-                    this.warnings.push({
-                        message: `Placeholder refdes '${instance.placeHolderRefDes.toString()}' should be a `
+                    this.warnLogger.add(WarningStage.Annotation, WarningCode.RefdesPlaceholderNotIndexed,
+                        `Placeholder refdes '${instance.placeHolderRefDes.toString()}' should be a `
                             + `normal refdes. Change it to '${normalRefDes.toString()}'`,
-                        ctx: firstCtx.ctx,
-                    });
+                        { ctx: firstCtx.ctx });
                     instance.assignedRefDes = normalRefDes;
                     instance.placeHolderRefDes = null;
                 }
@@ -3543,8 +3541,6 @@ export class ParserVisitor extends BaseVisitor {
             }
         }
 
-        const followUpFailedReserve = new Map<ClassComponent, RefDes | null>();
-
         // Reserve placeholder prefixes after all explicit refdes are tracked.
         toAnnotate.forEach(instance => {
             const first = instance.getFirstCtxReference();
@@ -3558,7 +3554,6 @@ export class ParserVisitor extends BaseVisitor {
                 // otherwise, the annotation will result in duplicates.
                 if (!didReserve) {
                     instance.placeHolderRefDes = null;
-                    followUpFailedReserve.set(instance, null);
                 }
             }
         });
@@ -3570,26 +3565,11 @@ export class ParserVisitor extends BaseVisitor {
                 instance.assignedRefDes = newRefDes;
                 this.log(newRefDes.toString(), '-', instance.instanceName);
                 this.setComponentUnitRefdesSuffix(instance);
-
-                if (followUpFailedReserve.has(instance)) {
-                    followUpFailedReserve.set(instance, newRefDes);
-                }
             } else {
                 this.log('Failed to annotate:', instance.instanceName);
             }
         });
 
-        // Messages already include the source location.
-        annotater.warnings.forEach(w => {
-            let useMessage = w.message;
-            if (w.type === 'RESERVE-FAILED') {
-                const { instance } = w.metadata as { instance: ClassComponent };
-                const newRefdes = followUpFailedReserve.get(instance) as RefDes;
-                useMessage = useMessage.replace("%PLACEHOLDER%", newRefdes.toPlaceholder().toString());
-            }
-
-            this.warnings.push({ message: useMessage });
-        });
 
         if (simplifyRefdes) {
             // Simplify indexed refdes that only have one instance (e.g. R1_1 → R1).
@@ -3608,8 +3588,10 @@ export class ParserVisitor extends BaseVisitor {
                     }
                 }
             }
-
         }
+
+        // Fill in the final refdes after simplification.
+        annotater.resolvePlaceholderWarnings();
 
         this.log('===== annotate components done =====');
 
@@ -3898,8 +3880,8 @@ export class ParserVisitor extends BaseVisitor {
         return properties;
     }
 
-    getWarnings(): ExecutionWarning[] {
-        return this.warnings;
+    getWarnings(): readonly PipelineWarning[] {
+        return this.warnLogger.getWarnings();
     }
 
     printScenarioResults(): void {

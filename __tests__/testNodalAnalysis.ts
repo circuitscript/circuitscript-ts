@@ -1,12 +1,13 @@
 import { calculateNodeVoltages, calculateNodeVoltagesLegacy, 
     calculateNodeVoltagesV2 } from '../src/render/nodal-analysis.js';
 import { RuntimeExecutionError } from '../src/errors.js';
-import { numeric, NumericValue } from '../src/objects/NumericValue.js';
+import { HighImpedanceValue, numeric, NumericValue } from '../src/objects/NumericValue.js';
 import { PinId } from '../src/objects/PinDefinition.js';
 import { ClassComponent } from '../src/objects/ClassComponent.js';
 import { Net } from '../src/objects/Net.js';
 import { NetMap } from '../src/objects/NetMap.js';
 import { runScript } from './helpers.js';
+import { WarningCode } from '../src/objects/warnings.js';
 
 const TOLERANCE = 1e-3;
 
@@ -621,5 +622,22 @@ describe('calculateNodeVoltages - legacy vs V2 parity', () => {
         const wrapped = calculateNodeVoltages(netMap, voltages, [], constraints);
 
         expectParity(legacy.netVoltages, wrapped.netVoltages);
+    });
+});
+
+describe('calculateNodeVoltages - warnings', () => {
+    test('reports nodal-gnd-not-set and nodal-floating-nets when GND is high impedance', async () => {
+        const { netMap } = await buildNetwork(DIVIDER_SCRIPT);
+        const gndNet = netMap.getNetWithName('GND');
+
+        const voltages = new Map<Net, NumericValue | HighImpedanceValue>([
+            [gndNet, new HighImpedanceValue()],
+        ]);
+        const codes: WarningCode[] = [];
+        calculateNodeVoltagesV2(netMap, voltages, [], [], code => codes.push(code));
+
+        expect(codes).toContain(WarningCode.NodalGndNotSet);
+        // with no reference voltage the whole divider is a floating island
+        expect(codes).toContain(WarningCode.NodalFloatingNets);
     });
 });

@@ -24,6 +24,8 @@ export * from './LexerDiagnosticListener.js';
 export * from './logger.js';
 export * from './parser.js';
 export * from './utils.js';
+export * from './objects/warnings.js';
+export * from './objects/WarnLogger.js';
 export * from './visitor.js';
 export * from './sizing.js';
 export * from './errors.js';

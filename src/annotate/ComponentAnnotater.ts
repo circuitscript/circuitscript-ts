@@ -13,18 +13,12 @@ import { assertDefined, getOrThrow } from "../utils.js";
 import { Logger } from '../logger.js';
 import { RefDes } from '../objects/RefDes.js';
 import { RuntimeExecutionError } from '../errors.js';
+import { WarningCode, WarningStage } from '../objects/warnings.js';
+import type { PipelineWarning } from '../objects/warnings.js';
+import { WarnLogger } from '../objects/WarnLogger.js';
 
-export type AnnotateWarningType = 'RESERVE-FAILED';
-
-export interface AnnotateWarning {
-    type: AnnotateWarningType;
-    message: string;
-    metadata?: AnnotateWarningMetadata;
-}
-
-export interface AnnotateWarningMetadata {
-    instance?: ClassComponent;
-}
+// Stands in for the new placeholder until annotation assigns the final refdes
+const PlaceholderToken = '%PLACEHOLDER%';
 
 /** Tracks annotations already assigned and determines refdes for components */
 
@@ -72,12 +66,13 @@ export class ComponentAnnotater {
     // Stores base refdes created
     private baseRefdesSet = new Set<string>();
 
-    // Warning messages collected during annotation.
-    readonly warnings: AnnotateWarning[] = [];
+    // Reserve-failed warnings whose message still holds PlaceholderToken
+    private pendingPlaceholderWarnings = new Map<PipelineWarning, ClassComponent>();
 
     constructor(private formatPath: (filePath: string) => string = defaultFormatPath,
         private refdesMode: RefdesAssignmentMode = RefdesAssignmentMode.IndexedFlat,
-        private logger: Logger = new Logger()) {
+        private logger: Logger = new Logger(),
+        private warnLogger: WarnLogger = new WarnLogger()) {
         // Refdes counting should all start at 1. e.g. R1, C1, etc.
         for (const key in ComponentRefDesPrefixes) {
             this.counter[key] = 1;
@@ -88,10 +83,23 @@ export class ComponentAnnotater {
         this.logger.add('[annotate]', ...args);
     }
 
-    private addWarning(type: AnnotateWarningType, message: string,
-        metadata?: AnnotateWarningMetadata): void {
-        this.warnings.push({ type, message, metadata });
-        this.log(`  warning: ${message}`);
+    /* Rewrites pending reserve-failed warnings with the refdes each instance was
+       given. Call after getAnnotation() has run for every instance, and before
+       refdes simplification. */
+    resolvePlaceholderWarnings(): void {
+        for (const [warning, instance] of this.pendingPlaceholderWarnings) {
+            const refdes = instance.assignedRefDes;
+            if (refdes === null) {
+                continue;
+            }
+
+            warning.message = warning.message.replace(PlaceholderToken,
+                refdes.toPlaceholder().toString());
+            warning.metadata = { ...warning.metadata, refdes: refdes.toString() };
+            this.log(`  warning: ${warning.message}`);
+        }
+
+        this.pendingPlaceholderWarnings.clear();
     }
 
     getAnnotation(instance: ClassComponent): RefDes | null {
@@ -423,8 +431,12 @@ export class ComponentAnnotater {
             }
         }
 
-        this.addWarning('RESERVE-FAILED', `Placeholder '${baseRefdesStr}_' is used at ${this.claimedBy.get(baseRefdesStr) ?? 'unknown'}, new placeholder '%PLACEHOLDER%' will be used for ${loc}`,
-            { instance });
+        // Message embeds the location, so no ctx
+        const warning = this.warnLogger.add(WarningStage.Annotation, WarningCode.RefdesReserveFailed,
+            `Placeholder '${baseRefdesStr}_' is used at ${this.claimedBy.get(baseRefdesStr) ?? 'unknown'}, `
+                + `new placeholder '${PlaceholderToken}' will be used for ${loc}`,
+            { metadata: { instanceName: instance.instanceName } });
+        this.pendingPlaceholderWarnings.set(warning, instance);
         return false;
     }
 

@@ -21,7 +21,8 @@ import { watch } from 'fs';
 import { ScriptOptions, renderResultHasFailure } from './helpers.js';
 import { renderScript } from "./pipeline.js";
 import { NodeScriptEnvironment } from "./environment/environment.js";
-import { printErrorChain } from './errors.js';
+import { printErrorChain, RenderError } from './errors.js';
+import { printWarnings } from './objects/warnings.js';
 import { VERSION } from './version.js';
 
 export default async function main(): Promise<void> {
@@ -213,11 +214,11 @@ async function parseFile(scriptData: string, outputPaths: string[],
         const { outputReturn: output, errors } = result;
 
         errors.forEach((err, index) => {
-            console.log(`[${index}] ${err}`);
+            console.error(`[${index}] ${err}`);
         });
 
         if (errors.length > 0) {
-            console.log('Render failed due to syntax or parsing errors');
+            console.error('Render failed due to syntax or parsing errors');
         }
 
         if (renderResultHasFailure(result)) {
@@ -229,10 +230,16 @@ async function parseFile(scriptData: string, outputPaths: string[],
             nets.forEach(item => console.log(item.join(" | ")));
         }
 
+        printWarnings(result.warnings);
+
         return output;
     } catch (error) {
         console.error(`Unexpected Error:`);
         printErrorChain(error);
+
+        if (error instanceof RenderError && error.warnings) {
+            printWarnings(error.warnings);
+        }
 
         process.exitCode = 1;
     }

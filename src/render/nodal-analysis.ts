@@ -17,6 +17,7 @@ import { NetMap } from "../objects/NetMap.js";
 import { PinId } from "../objects/PinDefinition.js";
 import { RuntimeExecutionError } from "../errors.js";
 import { assertDefined, getOrThrow } from "../utils.js";
+import { WarningCode } from "../objects/warnings.js";
 
 /** Union-find over `Net`s, used to merge nets shorted together by
  * zero-ohm resistors so they can be treated as a single node during
@@ -334,7 +335,8 @@ export function calculateNodeVoltagesLegacy(
     netMap: NetMap,
     voltages: Map<Net, NumericValue | HighImpedanceValue>,
     voltageSources: { net1: Net, net2: Net, diff: number }[] = [],
-    driveConstraints: { driveNet: Net, targetNet: Net, targetValue: number }[] = []
+    driveConstraints: { driveNet: Net, targetNet: Net, targetValue: number }[] = [],
+    onWarning?: (code: WarningCode, message: string) => void
 ): {
     nets: ComponentPinNetPair[],
     netVoltages: Map<Net, number>,
@@ -360,7 +362,7 @@ export function calculateNodeVoltagesLegacy(
 
     const gndNet = netMap.getNetWithName("GND");
     if (voltages.get(gndNet) instanceof HighImpedanceValue) {
-        console.log('Warning, GND net not set');
+        onWarning?.(WarningCode.NodalGndNotSet, 'GND net not set');
     }
 
     const instancePinNets = netMap.getNets();
@@ -629,8 +631,8 @@ export function calculateNodeVoltagesLegacy(
         if (!isReferenced) {
             /* Floating island: no path to a fixed-voltage net, so its
              * voltages are indeterminate. */
-            console.log('skipping unreferenced floating net(s):',
-                component.map(localIndex => representatives[solvableIndices[localIndex]].toString()).join(', '));
+            const names = component.map(i => representatives[solvableIndices[i]].toString()).join(', ');
+            onWarning?.(WarningCode.NodalFloatingNets, `Skipping unreferenced floating net(s): ${names}`);
             return;
         }
 
@@ -735,7 +737,7 @@ export function calculateNodeVoltagesLegacy(
             });
         } catch (err) {
             /* Failed to solve matrix */
-            console.log('failed to solve matrix', err);
+            onWarning?.(WarningCode.NodalSolveFailed, `Failed to solve matrix: ${err}`);
         }
     });
 
@@ -778,7 +780,8 @@ export function calculateNodeVoltagesV2(
     netMap: NetMap,
     voltages: Map<Net, NumericValue | HighImpedanceValue>,
     voltageSources: { net1: Net, net2: Net, diff: number }[] = [],
-    driveConstraints: { driveNet: Net, targetNet: Net, targetValue: number }[] = []
+    driveConstraints: { driveNet: Net, targetNet: Net, targetValue: number }[] = [],
+    onWarning?: (code: WarningCode, message: string) => void
 ): {
     nets: ComponentPinNetPair[],
     netVoltages: Map<Net, number>,
@@ -805,7 +808,7 @@ export function calculateNodeVoltagesV2(
 
     const gndNet = netMap.getNetWithName("GND");
     if (voltages.get(gndNet) instanceof HighImpedanceValue) {
-        console.log('Warning, GND net not set');
+        onWarning?.(WarningCode.NodalGndNotSet, 'GND net not set');
     }
 
     const instancePinNets = netMap.getNets();
@@ -1057,8 +1060,8 @@ export function calculateNodeVoltagesV2(
         if (!isReferenced) {
             /* Floating island: no path to a fixed-voltage net, so its
              * voltages are indeterminate. */
-            console.log('skipping unreferenced floating net(s):',
-                component.map(localIndex => representatives[solvableIndices[localIndex]].toString()).join(', '));
+            const names = component.map(i => representatives[solvableIndices[i]].toString()).join(', ');
+            onWarning?.(WarningCode.NodalFloatingNets, `Skipping unreferenced floating net(s): ${names}`);
             return;
         }
 
@@ -1163,7 +1166,7 @@ export function calculateNodeVoltagesV2(
             });
         } catch (err) {
             /* Failed to solve matrix */
-            console.log('failed to solve matrix', err);
+            onWarning?.(WarningCode.NodalSolveFailed, `Failed to solve matrix: ${err}`);
         }
     });
 
@@ -1301,11 +1304,12 @@ export function calculateNodeVoltages(
     netMap: NetMap,
     voltages: Map<Net, NumericValue | HighImpedanceValue>,
     voltageSources: { net1: Net, net2: Net, diff: number }[] = [],
-    driveConstraints: { driveNet: Net, targetNet: Net, targetValue: number }[] = []
+    driveConstraints: { driveNet: Net, targetNet: Net, targetValue: number }[] = [],
+    onWarning?: (code: WarningCode, message: string) => void
 ): {
     nets: ComponentPinNetPair[],
     netVoltages: Map<Net, number>,
     conductance: ConductanceInfo,
 } {
-    return calculateNodeVoltagesV2(netMap, voltages, voltageSources, driveConstraints);
+    return calculateNodeVoltagesV2(netMap, voltages, voltageSources, driveConstraints, onWarning);
 }

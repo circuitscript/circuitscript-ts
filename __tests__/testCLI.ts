@@ -1,5 +1,5 @@
 import { jest } from '@jest/globals';
-import { execSync } from 'child_process';
+import { execSync, spawnSync } from 'child_process';
 import figlet from 'figlet';
 import { existsSync, mkdirSync, readFileSync, unlinkSync } from 'fs';
 import { getTestEnvironment, loadScriptFromFile, readFile } from './helpers';
@@ -243,6 +243,27 @@ Supported output formats (selected by output path extension):
             } finally {
                 logSpy.mockRestore();
             }
+        });
+    });
+
+    describe('warnings and errors on stderr', () => {
+        beforeAll(() => {
+            mkdirSync(tmpFolder, { recursive: true });
+        });
+
+        test('warnings go to stderr, not stdout', () => {
+            const result = spawnSync('node', [baseCommandESM,
+                `${renderPath}script102.cst`, `${tmpFolder}/warnings-cli.svg`], { encoding: 'utf8' });
+            expect(result.stderr).toContain('Execution:');
+            expect(result.stdout).not.toContain('Execution:');
+        });
+
+        test('render errors go to stderr, not stdout', () => {
+            const result = spawnSync('node', [baseCommandESM,
+                `${mainPath}syntaxError.cst`], { encoding: 'utf8' });
+            expect(result.stderr).toContain('Render failed due to syntax or parsing errors');
+            expect(result.stdout).not.toContain('Render failed due to syntax or parsing errors');
+            expect(result.status).toEqual(1);
         });
     });
 

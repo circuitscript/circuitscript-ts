@@ -14,6 +14,8 @@ import { ImportedLibrary } from "../objects/types.js";
 import { RefdesAnnotationVisitor } from "./RefdesAnnotationVisitor.js";
 import { RefdesModification, resolveRefdesMode } from "./utils.js";
 import { assertDefined } from "../utils.js";
+import { WarningCode, WarningStage } from "../objects/warnings.js";
+import type { WarnLogger } from "../objects/WarnLogger.js";
 
 export type AnnotationOutputFile = {
     filePath: string;
@@ -233,7 +235,8 @@ export async function DefaultPostAnnotationCallback(options: ScriptOptions,
     componentLinks: Map<ParserRuleContext, ClassComponent>,
     componentNamespaceLinks: Map<ParserRuleContext, string>, 
     importedLibraries: ImportedLibrary[],
-    environment: NodeScriptEnvironment): Promise<void> {
+    environment: NodeScriptEnvironment,
+    warnLogger?: WarnLogger): Promise<void> {
     const {
         inputPath = null, updateSource = false, saveAnnotatedCopy = undefined,
     } = options;
@@ -272,6 +275,7 @@ export async function DefaultPostAnnotationCallback(options: ScriptOptions,
     }
 
     if (skippedIndexed > 0) {
-        console.log(`Warning: ${skippedIndexed} loop/function-created components were not annotated in source (indexed refdes disabled); their refdes may change between runs.`);
+        warnLogger?.add(WarningStage.Annotation, WarningCode.RefdesIndexedNotAnnotated,
+            `${skippedIndexed} loop/function-created components were not annotated in source (indexed refdes disabled); their refdes may change between runs`);
     }
 }
