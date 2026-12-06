@@ -20,6 +20,9 @@ import { WarnLogger } from '../objects/WarnLogger.js';
 // Stands in for the new placeholder until annotation assigns the final refdes
 const PlaceholderToken = '%PLACEHOLDER%';
 
+// Replaces PlaceholderToken when the instance never got a refdes
+const UnassignedPlaceholderText = '(not assigned)';
+
 /** Tracks annotations already assigned and determines refdes for components */
 
 const defaultFormatPath = (filePath: string): string => filePath.split(/[\\/]/).pop() ?? filePath;
@@ -84,18 +87,20 @@ export class ComponentAnnotater {
     }
 
     /* Rewrites pending reserve-failed warnings with the refdes each instance was
-       given. Call after getAnnotation() has run for every instance, and before
-       refdes simplification. */
+       given, or '(not assigned)' if it got none. Call after getAnnotation() has
+       run for every instance and after refdes simplification, so the message
+       names the final refdes. */
     resolvePlaceholderWarnings(): void {
         for (const [warning, instance] of this.pendingPlaceholderWarnings) {
             const refdes = instance.assignedRefDes;
             if (refdes === null) {
-                continue;
+                warning.message = warning.message.replace(PlaceholderToken,
+                    UnassignedPlaceholderText);
+            } else {
+                warning.message = warning.message.replace(PlaceholderToken,
+                    refdes.toPlaceholder().toString());
+                warning.metadata = { ...warning.metadata, refdes: refdes.toString() };
             }
-
-            warning.message = warning.message.replace(PlaceholderToken,
-                refdes.toPlaceholder().toString());
-            warning.metadata = { ...warning.metadata, refdes: refdes.toString() };
             this.log(`  warning: ${warning.message}`);
         }
 

@@ -2,7 +2,7 @@
  * Tests for the RefdesAnnotationVisitor output format.
  */
 
-import { CharStream, CommonTokenStream } from 'antlr4ng';
+import { CharStream, CommonTokenStream, type ParserRuleContext } from 'antlr4ng';
 import { MainLexer } from '../src/lexer.js';
 import { CircuitScriptParser } from '../src/antlr/CircuitScriptParser.js';
 import { ParserVisitor } from '../src/visitor.js';
@@ -17,6 +17,11 @@ import { generateAnnotatedFiles, AnnotationOutputFile } from '../src/annotate/De
 import { mkdirSync, rmSync, copyFileSync, readdirSync, statSync } from 'fs';
 import { join, resolve, basename } from 'path';
 import { WarningCode, WarningStage } from '../src/objects/warnings.js';
+import { ComponentAnnotater } from '../src/annotate/ComponentAnnotater.js';
+import { ClassComponent } from '../src/objects/ClassComponent.js';
+import { RefDes } from '../src/objects/RefDes.js';
+import { WarnLogger } from '../src/objects/WarnLogger.js';
+import { Logger } from '../src/logger.js';
 
 const SCRIPT_PATH = '__tests__/testData/annotateData/main.cst';
 
@@ -1124,5 +1129,145 @@ for i in range(0, 2):
                     .toEqual(sortRefdes(refdesList(first.visitor)));
             }
         });
+    });
+});
+
+describe('ComponentAnnotater.resolvePlaceholderWarnings', () => {
+    /* Fake instance: relies on getFirstCtxReference(true) skipping only
+       Assignment_exprContext and on describeLocation reading ctx.start.line.
+       Each call creates its own ctx object, which reservePlaceholder needs
+       to see owner and loser as different sites. */
+    function makeInstance(name: string, line: number): ClassComponent {
+        const instance = new ClassComponent(name, 2);
+        instance.ctxReferences.push({
+            ctx: { start: { line } } as unknown as ParserRuleContext,
+            indexedStack: [],
+            creationFlag: true,
+            filePath: 'x.cst',
+        });
+        return instance;
+    }
+
+    // Mode is not read by reservePlaceholder or resolvePlaceholderWarnings
+    function setup() {
+        const warnLogger = new WarnLogger();
+        const annotater = new ComponentAnnotater(p => p, RefdesAssignmentMode.Indexed,
+            new Logger(), warnLogger);
+        return { warnLogger, annotater };
+    }
+
+    // Queues one reserve-failed warning for `loser`. Use a fresh owner per base.
+    function clash(annotater: ComponentAnnotater, base: string, owner: ClassComponent,
+        loser: ClassComponent): void {
+        expect(annotater.reservePlaceholder(RefDes.parse(base)!, owner)).toBe(true);
+        expect(annotater.reservePlaceholder(RefDes.parse(base)!, loser)).toBe(false);
+    }
+
+    // Owner 'a' at line 6 reserves R5; loser 'b' at line 12 fails
+    function setupClash() {
+        const { warnLogger, annotater } = setup();
+        const owner = makeInstance('a', 6);
+        const loser = makeInstance('b', 12);
+        clash(annotater, 'R5', owner, loser);
+        return { warnLogger, annotater, loser };
+    }
+
+    const indexedMessage = "Placeholder 'R5_' is used at x.cst:6, new placeholder 'R1_' will be used for x.cst:12";
+    const unassignedMessage = "Placeholder 'R5_' is used at x.cst:6, new placeholder '(not assigned)' will be used for x.cst:12";
+
+    test('token is pending before resolve', () => {
+        const { warnLogger } = setupClash();
+        const warnings = warnLogger.getWarnings();
+        expect(warnings).toHaveLength(1);
+        expect(warnings[0].message).toBe(
+            "Placeholder 'R5_' is used at x.cst:6, new placeholder '%PLACEHOLDER%' will be used for x.cst:12");
+        expect(warnings[0].metadata).toEqual({ instanceName: 'b' });
+    });
+
+    test('indexed refdes', () => {
+        const { warnLogger, annotater, loser } = setupClash();
+        loser.assignedRefDes = RefDes.parse('R1_2');
+        annotater.resolvePlaceholderWarnings();
+        const warning = warnLogger.getWarnings()[0];
+        expect(warning.message).toBe(indexedMessage);
+        expect(warning.metadata).toEqual({ instanceName: 'b', refdes: 'R1_2' });
+    });
+
+    test('non-indexed (simplified) refdes', () => {
+        const { warnLogger, annotater, loser } = setupClash();
+        loser.assignedRefDes = RefDes.parse('R3');
+        annotater.resolvePlaceholderWarnings();
+        const warning = warnLogger.getWarnings()[0];
+        expect(warning.message).toBe(
+            "Placeholder 'R5_' is used at x.cst:6, new placeholder 'R3_' will be used for x.cst:12");
+        expect(warning.metadata).toEqual({ instanceName: 'b', refdes: 'R3' });
+    });
+
+    test('unassigned instance', () => {
+        const { warnLogger, annotater } = setupClash();
+        annotater.resolvePlaceholderWarnings();
+        const warning = warnLogger.getWarnings()[0];
+        expect(warning.message).toBe(unassignedMessage);
+        expect(warning.metadata).toEqual({ instanceName: 'b' });
+    });
+
+    test('several warnings', () => {
+        const { warnLogger, annotater } = setup();
+        const a = makeInstance('a', 6);
+        const c = makeInstance('c', 8);
+        const b = makeInstance('b', 12);
+        const d = makeInstance('d', 14);
+        clash(annotater, 'R5', a, b);
+        clash(annotater, 'R7', c, d);
+        b.assignedRefDes = RefDes.parse('R1_1');
+        d.assignedRefDes = RefDes.parse('R2');
+        annotater.resolvePlaceholderWarnings();
+
+        const warnings = warnLogger.getWarnings();
+        expect(warnings.map(w => w.message)).toEqual([
+            "Placeholder 'R5_' is used at x.cst:6, new placeholder 'R1_' will be used for x.cst:12",
+            "Placeholder 'R7_' is used at x.cst:8, new placeholder 'R2_' will be used for x.cst:14",
+        ]);
+        expect(warnings.map(w => w.metadata)).toEqual([
+            { instanceName: 'b', refdes: 'R1_1' },
+            { instanceName: 'd', refdes: 'R2' },
+        ]);
+    });
+
+    test('the stored entry is updated in place', () => {
+        const { warnLogger, annotater, loser } = setupClash();
+        const before = warnLogger.getWarnings()[0];
+        loser.assignedRefDes = RefDes.parse('R1_2');
+        annotater.resolvePlaceholderWarnings();
+        expect(warnLogger.getWarnings()[0]).toBe(before);
+        expect(before.message).toBe(indexedMessage);
+        expect(warnLogger.finalize()[0].message).toBe(indexedMessage);
+    });
+
+    test('pending list is cleared after an assigned resolve', () => {
+        const { warnLogger, annotater, loser } = setupClash();
+        loser.assignedRefDes = RefDes.parse('R1_2');
+        annotater.resolvePlaceholderWarnings();
+        loser.assignedRefDes = RefDes.parse('R9');
+        annotater.resolvePlaceholderWarnings();
+        const warning = warnLogger.getWarnings()[0];
+        expect(warning.message).toBe(indexedMessage);
+        expect(warning.metadata).toEqual({ instanceName: 'b', refdes: 'R1_2' });
+    });
+
+    test('pending list is cleared after an unassigned resolve', () => {
+        const { warnLogger, annotater, loser } = setupClash();
+        annotater.resolvePlaceholderWarnings();
+        loser.assignedRefDes = RefDes.parse('R9');
+        annotater.resolvePlaceholderWarnings();
+        const warning = warnLogger.getWarnings()[0];
+        expect(warning.message).toBe(unassignedMessage);
+        expect(warning.metadata).toEqual({ instanceName: 'b' });
+    });
+
+    test('no pending warnings', () => {
+        const { warnLogger, annotater } = setup();
+        expect(() => annotater.resolvePlaceholderWarnings()).not.toThrow();
+        expect(warnLogger.count).toBe(0);
     });
 });
