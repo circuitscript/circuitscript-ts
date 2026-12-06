@@ -343,6 +343,8 @@ export class ClassComponent {
     
     componentNamespace: string[] = [];
 
+    _didApplyPlaceDefault = false;
+
     constructor(instanceName: string, numPins: number) {
         this.instanceName = instanceName;
         this.numPins = numPins;
@@ -550,6 +552,8 @@ export class ClassComponent {
         }
 
         component.componentNamespace = this.componentNamespace;
+
+        component._didApplyPlaceDefault = this._didApplyPlaceDefault;
 
         // Clone the units as well
         component.units = this.units.map(unit => {

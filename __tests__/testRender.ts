@@ -633,7 +633,6 @@ wire left 100
     test('place_default marks only non-net parts as unplaced', async () => {
         const scriptPath = mainPath + 'script131.cst';
         const { visitor } = await runScript(readFileSync(scriptPath, { encoding: 'utf8' }), scriptPath);
-        visitor.applyFramePlaceDefaults(visitor.getGraph().sequence);
 
         const places = new Map<string, unknown[]>();
         visitor.getScope().getInstances().forEach(inst => {

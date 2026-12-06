@@ -57,7 +57,7 @@ import { serializeLibraryScope } from './cache/serializer.js';
 import { deserializeLibraryScope } from './cache/deserializer.js';
 import { getBindingNameForFile, getImportBindingName, getImportCandidatePaths, resolveAllImportFilepaths } from './importResolver.js';
 import { SerializedExpression } from './cache/types.js';
-import { Frame } from './objects/Frame.js';
+import { Frame, FrameParamKeys } from './objects/Frame.js';
 import { Wire } from './objects/Wire.js';
 import { NetClass } from './objects/NetClass.js';
 import { ERC_RuleSeverity } from './rules-check/severity-defaults.js';
@@ -823,6 +823,12 @@ export class BaseVisitor extends CircuitScriptParserVisitor<unknown> {
 
             } else if (leftSideReference.rootValue instanceof Frame){
                 leftSideReference.rootValue.parameters.set(trailers[0], rhsValue);
+                
+                if (trailers[0] === FrameParamKeys.PlaceDefault){
+                    // Apply to the current executor
+                    this.getScope().lastPlaceDefault = rhsValue;
+                    this.log2(`frame place_default set to: ${rhsValue}`);
+                }
 
             } else if (leftSideReference.rootValue instanceof Net 
                     || leftSideReference.rootValue instanceof NetClass){
@@ -1952,6 +1958,8 @@ export class BaseVisitor extends CircuitScriptParserVisitor<unknown> {
         const executionContextNamespace = namespace ?? currentExecutionContext.namespace
             + executionContextName + ".";
 
+        const parentScope = this.getScope();
+
         const newExecutor = new ExecutionContext({
             name: executionContextName,
             namespace: executionContextNamespace,
@@ -1974,6 +1982,9 @@ export class BaseVisitor extends CircuitScriptParserVisitor<unknown> {
 
         newExecutor.scope.netMap.componentPinNetPairResolver =
             this.createComponentPinNetPairResolver(executionStack);
+
+        // Follow same default place component as parent scope.
+        newExecutor.scope.lastPlaceDefault = parentScope.lastPlaceDefault;
 
         this.setupDefinedArguments(
             funcDefinedParameters,

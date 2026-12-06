@@ -108,6 +108,10 @@ export class ExecutionScope {
 
     scenario: Scenario| null = null;
 
+    /* Active frame `place_default`. Applied as `place = false` on a component's
+       first at/to when false and the component has no explicit `place`. */
+    lastPlaceDefault = true;
+
     private constructor(scopeId: number, logCallback: () => void, logEnabled?: () => boolean) {
         this.scopeId = scopeId;
         this.netMap.logCallback = logCallback;

@@ -1,5 +1,5 @@
 import { readFileSync } from 'fs';
-import { renderScenarioCommon, runScriptExpectError } from './helpers.js';
+import { renderScenarioCommon, runScript, runScriptExpectError } from './helpers.js';
 
 const mainPath = '__tests__/testData/scenarioData/';
 
@@ -103,4 +103,53 @@ create scenario "Before evaluate":
         const message = await runScriptExpectError(script);
         expect(message).toMatch(/resistance: evaluate\(\) has not been called/);
     });
+});
+
+describe('Scenario with frame place_default', () => {
+    /* r3 sits in a frame with the given place_default and has no place param
+       of its own. The scenario runs during execution, so resistance_net()
+       only sees r3 as open if the default was applied when r3 was placed. */
+    const script = (placeDefault: boolean): string => `
+from "std" import *
+
+gnd = dgnd()
+out_pin = net("OUT")
+check_pin = net("CHECK")
+
+at out_pin
+wire right 100
+add res(10k)
+wire right 100
+to check_pin
+
+at check_pin
+wire down 100
+add res(10k)
+wire down 100
+to gnd
+
+frame:
+    ..place_default = ${placeDefault}
+    at check_pin
+    wire right 100 down 100
+    add res(10k)
+    wire down 100
+    to gnd
+
+create scenario "CHECK resistance":
+    set_voltage(out_pin, 5)
+    evaluate()
+    expect(4999 < resistance_net("CHECK") < 5001)
+`;
+
+    test.each([
+        { placeDefault: false, finalPass: true },   // r1 || r2 = 5k
+        { placeDefault: true, finalPass: false },   // r1 || r2 || r3 = 3.33k
+    ])('resistance_net() with place_default = $placeDefault passes = $finalPass',
+        async ({ placeDefault, finalPass }) => {
+            const { hasError, visitor } = await runScript(script(placeDefault));
+            expect(hasError).toBe(false);
+            expect(visitor.scenarios).toHaveLength(1);
+            expect(visitor.scenarios[0].finalPass).toBe(finalPass);
+        });
 });

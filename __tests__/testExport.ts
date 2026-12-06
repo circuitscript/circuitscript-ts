@@ -1447,7 +1447,6 @@ at res(1k) flip:"${f}" angle:${a}
 
             visitor.applySheetFrameComponent();
             const { sequence, nets } = visitor.getGraph();
-            visitor.applyFramePlaceDefaults(sequence);
 
             const documentVariable = visitor.getScope()
                 .variables.get(GlobalDocumentName)! as unknown as DocumentVariable;

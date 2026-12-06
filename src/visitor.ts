@@ -3686,41 +3686,6 @@ export class ParserVisitor extends BaseVisitor {
 
     }
 
-    /** Applies each frame's `place_default` to the components inside it. */
-    applyFramePlaceDefaults(sequence: SequenceItem[]): void {
-        const stack: boolean[] = [];
-        const owned = new Set<ClassComponent>();
-        const skipTypes: string[] = [
-            ComponentTypes.net, ComponentTypes.graphic, ComponentTypes.port
-        ];
-
-        for (const item of sequence) {
-            if (item[0] === SequenceAction.Frame) {
-                if (item[2] === FrameAction.Enter) {
-                    const own = item[1].parameters.get(FrameParamKeys.PlaceDefault);
-                    const inherited = stack.length > 0 ? stack[stack.length - 1] : true;
-                    stack.push(typeof own === 'boolean' ? own : inherited);
-                } else {
-                    stack.pop();
-                }
-            } else if (item[0] === SequenceAction.At || item[0] === SequenceAction.To) {
-                const component = item[1];
-                if (owned.has(component)) {
-                    continue;
-                }
-                owned.add(component);
-
-                if (component.typeProp && skipTypes.includes(component.typeProp)) {
-                    continue;
-                }
-                if (stack.length > 0 && !stack[stack.length - 1]
-                    && !component.hasParam('place')) {
-                    component.setParam('place', false);
-                }
-            }
-        }
-    }
-
     /** Sets the frame component used for the document sheet type as the sheet
      *  type for each frame. */
     applySheetFrameComponent(): {

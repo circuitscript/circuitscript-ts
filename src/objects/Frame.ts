@@ -16,6 +16,8 @@ export class Frame {
     sourceLine: number | null = null;
     sourceFile: string | null = null;
 
+    _parentPlaceDefault = true;
+
     constructor(frameId: number, frameType = FrameType.Frame) {
         this.frameId = frameId;
         this.frameType = frameType;

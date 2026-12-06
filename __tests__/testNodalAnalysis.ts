@@ -30,6 +30,7 @@ function dedent(script: string): string {
 async function buildNetwork(script: string): Promise<{
     netMap: NetMap,
     net: (varName: string, pin: number) => Net,
+    component: (varName: string) => ClassComponent,
 }> {
     const { hasError, visitor } = await runScript(dedent(script));
     expect(hasError).toEqual(false);
@@ -37,12 +38,13 @@ async function buildNetwork(script: string): Promise<{
     const scope = visitor.getScope();
     const netMap = scope.netMap;
 
-    const net = (varName: string, pin: number): Net => {
-        const component = scope.variables.get(varName) as ClassComponent;
-        return netMap.get(component, PinId.from(pin))!;
-    };
+    const component = (varName: string): ClassComponent =>
+        scope.variables.get(varName) as ClassComponent;
 
-    return { netMap, net };
+    const net = (varName: string, pin: number): Net =>
+        netMap.get(component(varName), PinId.from(pin))!;
+
+    return { netMap, net, component };
 }
 
 // A simple OUT -> R1 -> CHECK -> R2 -> GND divider, used by several tests
@@ -764,4 +766,69 @@ describe('calculateNodeVoltages - unplaced (place = false) resistors', () => {
 
         expectClose(calculateNetResistance(conductance, checkNet, voltages), expected);
     });
+});
+
+// Same circuit as parallelDividerScript, but r3 is placed inside a frame
+// whose place_default is `placeDefault`; r3 has no place param of its own.
+function frameParallelDividerScript(placeDefault: boolean): string {
+    return `
+    from "std" import *
+    gnd = dgnd()
+    out_pin = net("OUT")
+    check_pin = net("CHECK")
+
+    r1 = res(10k)
+    r2 = res(10k)
+
+    at out_pin
+    wire right 100
+    to r1 pin 1
+
+    at r1 pin 2
+    wire right 10
+    to check_pin
+
+    at check_pin
+    wire right 100
+    to r2 pin 1
+
+    at r2 pin 2
+    wire down 100
+    to gnd
+
+    frame:
+        ..place_default = ${placeDefault}
+        at check_pin
+        wire down 100
+        add r3 = res(10k)
+        wire down 100
+        to gnd
+`;
+}
+
+describe('calculateNodeVoltages - resistors unplaced by frame place_default', () => {
+    test.each([
+        { placeDefault: true, expectedPlace: undefined, expectedV: 5 / 3, expectedR: 10000 / 3 },
+        { placeDefault: false, expectedPlace: false, expectedV: 2.5, expectedR: 5000 },
+    ])('place_default = $placeDefault gives CHECK = $expectedV V and $expectedR ohm',
+        async ({ placeDefault, expectedPlace, expectedV, expectedR }) => {
+            const { netMap, net, component } = await buildNetwork(frameParallelDividerScript(placeDefault));
+
+            // place comes only from the frame default, set during execution
+            expect(component('r3').parameters.get('place')).toBe(expectedPlace);
+
+            const checkNet = net('r1', 2);
+            const voltages = new Map<Net, NumericValue>([
+                [netMap.getNetWithName('GND')!, numeric(0)],
+                [net('out_pin', 1), numeric(5)],
+            ]);
+
+            const legacy = calculateNodeVoltagesLegacy(netMap, voltages, [], []);
+            const v2 = calculateNodeVoltagesV2(netMap, voltages, [], []);
+            expectClose(legacy.netVoltages.get(checkNet)!, expectedV);
+            expectClose(v2.netVoltages.get(checkNet)!, expectedV);
+
+            const { conductance } = calculateNodeVoltages(netMap, voltages);
+            expectClose(calculateNetResistance(conductance, checkNet, voltages), expectedR);
+        });
 });

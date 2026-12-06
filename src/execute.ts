@@ -130,7 +130,7 @@ export class ExecutionContext {
     warnLogger: WarnLogger;
 
     settings: ExecutionSettings;
-
+    
     // Stores the index for a given parser rule context
     indexedStack = new Map<ParserRuleContext, {
         index: number,
@@ -331,7 +331,6 @@ export class ExecutionContext {
         component.simProp = props.sim ?? null;
         component.behaviorProp = props.behavior ?? null;
 
-
         if (props.erc_net_bridge !== undefined) {
             component.setParam('erc_net_bridge', props.erc_net_bridge);
         }
@@ -391,7 +390,6 @@ export class ExecutionContext {
 
         component.units = this.generateComponentUnits(props.units, component);
         component.refreshPinUnitMap();
-
         return component;
     }
 
@@ -906,6 +904,8 @@ export class ExecutionContext {
         this.applyComponentAngleFromWire(component, pinId);
         this.scope.setCurrent(component, pinId);
 
+        this.applyComponentPlaceDefault(component);
+
         this.scope.clearActive();
         this.log('clear active wire/frame (to component)');
 
@@ -941,6 +941,22 @@ export class ExecutionContext {
         return this.getCurrentPoint();
     }
 
+    private applyComponentPlaceDefault(component: ClassComponent): void { 
+        const skipTypes: string[] = [
+            ComponentTypes.net, ComponentTypes.graphic, ComponentTypes.port
+        ];
+
+        if (!this.scope.lastPlaceDefault
+            && !component._didApplyPlaceDefault
+            && !component.hasParam('place') 
+            && !skipTypes.includes(component.typeProp)) {
+            
+            component.setParam('place', this.scope.lastPlaceDefault);
+        }
+
+        component._didApplyPlaceDefault = true;
+    }
+
     atComponent(
         component: ClassComponent,
         pinId: PinId | null,
@@ -962,6 +978,7 @@ export class ExecutionContext {
         }
 
         this.scope.setCurrent(component, usePinId);
+        this.applyComponentPlaceDefault(component);
         
         // Check if there is an existing net, otherwise create the net
         if (!this.scope.netMap.hasNet(component, usePinId)) {
@@ -2144,6 +2161,9 @@ export class ExecutionContext {
 
         this.scope.frames.push(frameObject);
 
+        // Store the parent's frame place default
+        frameObject._parentPlaceDefault = this.scope.lastPlaceDefault;
+
         this.scope.sequence.push([SequenceAction.Frame,
             frameObject, FrameAction.Enter]);
 
@@ -2159,6 +2179,8 @@ export class ExecutionContext {
         const frame = this.scope.frames[frameId-1];
         this.scope.sequence.push([SequenceAction.Frame,
             frame, FrameAction.Exit]);
+
+        this.scope.lastPlaceDefault = frame._parentPlaceDefault;
 
         this.log('Leave frame', frameId);
     }
