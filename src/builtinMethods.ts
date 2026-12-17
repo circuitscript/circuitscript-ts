@@ -47,6 +47,9 @@ const builtInFunctions: [name: string, impl: ((args: any) => any) | null][] = [
     
     // Returns true if component has given pin
     ['has_pin', null],
+
+    // Replaces the behavior of a component
+    ['behavior_set', null],
     
     // Methods that are defined at run time
     ['print', null],
@@ -265,6 +268,33 @@ export function linkBuiltInFunctions(context: ExecutionContext, visitor: BaseVis
         }
 
         return [visitor, useComponent.hasPin(usePinId)];
+    });
+
+    context.createFunction(BaseNamespace, 'behavior_set', (params) => {
+        // Components are shared across scenarios; changes would leak.
+        // Walks the execution stack so calls from defs are caught too.
+        if (visitor.getExecutor().resolveScenario() !== null) {
+            throw new RuntimeExecutionError('behavior_set: cannot be called inside a scenario');
+        }
+
+        const args = getPositionParams(params);
+        if (args.length !== 2) {
+            throw new RuntimeExecutionError('behavior_set: expected 2 arguments (component, behavior)');
+        }
+
+        const [component, behavior] = args;
+        if (!(component instanceof ClassComponent)) {
+            throw new RuntimeExecutionError('behavior_set: first argument must be a component');
+        }
+        if (!(behavior instanceof ComponentBehavior)) {
+            throw new RuntimeExecutionError('behavior_set: second argument must be a behavior');
+        }
+
+        // Replace existing behaviors, including an instance-level override.
+        component.behaviorProp = behavior;
+        component.removeParam('behavior');
+
+        return [visitor];
     });
 
     context.createFunction(BaseNamespace, 'pins_match', (params) => {
