@@ -901,7 +901,8 @@ def test_point():
 # ============================================================
 
 def sheet_generator(paper_size_name, paper_width, paper_height, margin_x, margin_y,
-    col_display_value, row_display_value, inner_frame_margin = 50):
+    col_display_value, row_display_value, inner_frame_margin = 50,
+    revision = "V1", title = "Sheet title"):
 
     horizontal_1 = margin_x - inner_frame_margin
     horizontal_2 = paper_width - margin_x + inner_frame_margin
@@ -1040,8 +1041,8 @@ def sheet_generator(paper_size_name, paper_width, paper_height, margin_x, margin
             class="keepout-area"
 
         params:
-            title: "Sheet title"
-            revision: "V1"
+            title: title
+            revision: revision
             sheet_number: 1
             sheet_total: 1
 
@@ -1057,54 +1058,54 @@ def sheet_generator(paper_size_name, paper_width, paper_height, margin_x, margin
 
             skip_default_pin: true
 
-def sheet_A1():
+# revision and title are document-wide title block defaults;
+# each sheet can override them with ..revision / ..title.
+def sheet_A1(revision = "V1", title = "Sheet title"):
     paper_width = to_mils(841)
     paper_height = to_mils(594)
     margin = 400
 
     return sheet_generator("A1", paper_width, paper_height, margin, margin,
-        range(1, 17), ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L"])
+        range(1, 17), ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L"], revision=revision, title=title)
 
-def sheet_A2():
+def sheet_A2(revision = "V1", title = "Sheet title"):
     paper_width = to_mils(594)
     paper_height = to_mils(420)
     margin = 400
 
     return sheet_generator("A2", paper_width, paper_height, margin, margin,
-        range(1, 13), ["A", "B", "C", "D", "E", "F", "G", "H"])
+        range(1, 13), ["A", "B", "C", "D", "E", "F", "G", "H"], revision=revision, title=title)
 
-def sheet_A3():
+def sheet_A3(revision = "V1", title = "Sheet title"):
     paper_width = to_mils(420)
     paper_height = to_mils(297)
     margin = 400
 
     return sheet_generator("A3", paper_width, paper_height, margin, margin,
-        range(1, 9), ["A", "B", "C", "D", "E", "F"])
+        range(1, 9), ["A", "B", "C", "D", "E", "F"], revision=revision, title=title)
 
-def sheet_A4():
+def sheet_A4(revision = "V1", title = "Sheet title"):
     paper_width = to_mils(297)
     paper_height = to_mils(210)
     margin = 400
 
     return sheet_generator("A4", paper_width, paper_height, margin, margin,
-        range(1, 7), ["A", "B", "C", "D"])
+        range(1, 7), ["A", "B", "C", "D"], revision=revision, title=title)
 
-def sheet_A5():
+def sheet_A5(revision = "V1", title = "Sheet title"):
     paper_width = to_mils(210)
     paper_height = to_mils(148)
     margin = 400
 
-    return sheet_generator("A5", paper_width, paper_height, margin, margin, range(1, 5), ["A", "B", "C"])
+    return sheet_generator("A5", paper_width, paper_height, margin, margin, range(1, 5), ["A", "B", "C"], revision=revision, title=title)
 
-def sheet_A6(revision="V1"):
+def sheet_A6(revision = "V1", title = "Sheet title"):
     paper_width = to_mils(148)
     paper_height = to_mils(105)
     margin = 400
 
-    tmp_sheet = sheet_generator("A6", paper_width, paper_height, margin, margin, range(1, 4), ["A", "B"])
-    tmp_sheet.revision = revision
-
-    return tmp_sheet
+    return sheet_generator("A6", paper_width, paper_height, margin, margin,
+        range(1, 4), ["A", "B"], revision=revision, title=title)
 
 document.sheet_type = sheet_A4()
 document.bom.columns = ["refdes", "mpn", "manufacturer", "footprint"]
