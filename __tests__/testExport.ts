@@ -420,8 +420,7 @@ sub()
         visitor.applySheetFrameComponent();
         const { sequence, nets } = visitor.getGraph();
 
-        const documentVariable = visitor.getScope()
-            .variables.get(GlobalDocumentName)! as unknown as DocumentVariable;
+        const documentVariable = visitor.getBuiltInVariable(GlobalDocumentName) as unknown as DocumentVariable;
         const styles = getStylesFromDocument(documentVariable);
 
         const logger = new Logger();
@@ -455,8 +454,7 @@ sub()
         visitor.applySheetFrameComponent();
         const { sequence, nets } = visitor.getGraph();
 
-        const documentVariable = visitor.getScope()
-            .variables.get(GlobalDocumentName)! as unknown as DocumentVariable;
+        const documentVariable = visitor.getBuiltInVariable(GlobalDocumentName) as unknown as DocumentVariable;
         const styles = getStylesFromDocument(documentVariable);
 
         const logger = new Logger();
@@ -499,8 +497,7 @@ sub()
 
         visitor.applySheetFrameComponent();
         const { sequence, nets } = visitor.getGraph();
-        const documentVariable = visitor.getScope()
-            .variables.get(GlobalDocumentName)! as unknown as DocumentVariable;
+        const documentVariable = visitor.getBuiltInVariable(GlobalDocumentName) as unknown as DocumentVariable;
         const styles = getStylesFromDocument(documentVariable);
 
         const logger = new Logger();
@@ -526,8 +523,7 @@ sub()
             expect(hasError).toBe(false);
             visitor.applySheetFrameComponent();
             const { sequence, nets } = visitor.getGraph();
-            const documentVariable = visitor.getScope()
-                .variables.get(GlobalDocumentName)! as unknown as DocumentVariable;
+            const documentVariable = visitor.getBuiltInVariable(GlobalDocumentName) as unknown as DocumentVariable;
             const styles = getStylesFromDocument(documentVariable);
             const logger = new Logger();
             const graphEngine = new NetGraph(logger);
@@ -754,8 +750,7 @@ at nmos()
             expect(hasError).toBe(false);
             visitor.applySheetFrameComponent();
             const { sequence, nets } = visitor.getGraph();
-            const documentVariable = visitor.getScope()
-                .variables.get(GlobalDocumentName)! as unknown as DocumentVariable;
+            const documentVariable = visitor.getBuiltInVariable(GlobalDocumentName) as unknown as DocumentVariable;
             const styles = getStylesFromDocument(documentVariable);
             const logger = new Logger();
             const graphEngine = new NetGraph(logger);
@@ -845,8 +840,7 @@ at res(10k)
 
             visitor.applySheetFrameComponent();
             const { sequence, nets } = visitor.getGraph();
-            const documentVariable = visitor.getScope()
-                .variables.get(GlobalDocumentName)! as unknown as DocumentVariable;
+            const documentVariable = visitor.getBuiltInVariable(GlobalDocumentName) as unknown as DocumentVariable;
             const styles = getStylesFromDocument(documentVariable);
 
             const logger = new Logger();
@@ -975,8 +969,7 @@ at res(10k)
 
             visitor.applySheetFrameComponent();
             const { sequence, nets } = visitor.getGraph();
-            const documentVariable = visitor.getScope()
-                .variables.get(GlobalDocumentName)! as unknown as DocumentVariable;
+            const documentVariable = visitor.getBuiltInVariable(GlobalDocumentName) as unknown as DocumentVariable;
             const styles = getStylesFromDocument(documentVariable);
 
             const logger = new Logger();
@@ -1149,8 +1142,7 @@ ${body}`;
 
             visitor.applySheetFrameComponent();
             const { sequence, nets } = visitor.getGraph();
-            const documentVariable = visitor.getScope()
-                .variables.get(GlobalDocumentName)! as unknown as DocumentVariable;
+            const documentVariable = visitor.getBuiltInVariable(GlobalDocumentName) as unknown as DocumentVariable;
             const styles = getStylesFromDocument(documentVariable);
 
             const logger = new Logger();
@@ -1374,8 +1366,7 @@ at res(1k) flip:"${f}" angle:${a}
 
             visitor.applySheetFrameComponent();
             const { sequence, nets } = visitor.getGraph();
-            const documentVariable = visitor.getScope()
-                .variables.get(GlobalDocumentName)! as unknown as DocumentVariable;
+            const documentVariable = visitor.getBuiltInVariable(GlobalDocumentName) as unknown as DocumentVariable;
             const styles = getStylesFromDocument(documentVariable);
 
             const logger = new Logger();
@@ -1407,8 +1398,7 @@ at res(1k) flip:"${f}" angle:${a}
         visitor.applySheetFrameComponent();
         const { sequence, nets } = visitor.getGraph();
 
-        const documentVariable = visitor.getScope()
-            .variables.get(GlobalDocumentName)! as unknown as DocumentVariable;
+        const documentVariable = visitor.getBuiltInVariable(GlobalDocumentName) as unknown as DocumentVariable;
         const styles = getStylesFromDocument(documentVariable);
 
         const logger = new Logger();
@@ -1448,8 +1438,7 @@ at res(1k) flip:"${f}" angle:${a}
             visitor.applySheetFrameComponent();
             const { sequence, nets } = visitor.getGraph();
 
-            const documentVariable = visitor.getScope()
-                .variables.get(GlobalDocumentName)! as unknown as DocumentVariable;
+            const documentVariable = visitor.getBuiltInVariable(GlobalDocumentName) as unknown as DocumentVariable;
             const logger = new Logger();
             const graphEngine = new NetGraph(logger);
             graphEngine.setStyles(getStylesFromDocument(documentVariable));
@@ -1527,8 +1516,7 @@ describe('KiCad hierarchical root sheet', () => {
 
         visitor.applySheetFrameComponent();
         const { sequence, nets } = visitor.getGraph();
-        const documentVariable = visitor.getScope()
-            .variables.get(GlobalDocumentName)! as unknown as DocumentVariable;
+        const documentVariable = visitor.getBuiltInVariable(GlobalDocumentName) as unknown as DocumentVariable;
         const styles = getStylesFromDocument(documentVariable);
 
         const logger = new Logger();

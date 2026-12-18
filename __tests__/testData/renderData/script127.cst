@@ -7,7 +7,7 @@ v5 = supply("5V")
 gnd = dgnd()
 
 sheet "B":
-    sheetB()
+    sheetB(v5, gnd)
 
 sheet "A":
     at v5

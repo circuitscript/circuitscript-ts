@@ -1,6 +1,6 @@
 from "std" import *
 
-def sheetB():
+def sheetB(v5, gnd):
     at v5
     wire down 100
     add res(10k)

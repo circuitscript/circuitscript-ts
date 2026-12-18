@@ -271,10 +271,8 @@ export async function renderCommon(scriptPath: string, options?: RenderCommonOpt
     const graphEngine = new NetGraph(logger);
     const layoutEngine = new LayoutEngine(logger);
 
-    const documentVariable = visitor.getScope()
-        .variables.get(GlobalDocumentName)! as unknown as DocumentVariable;
-
-    const styles = getStylesFromDocument(documentVariable); 
+    const documentVariable = visitor.getBuiltInVariable(GlobalDocumentName) as unknown as DocumentVariable;
+    const styles = getStylesFromDocument(documentVariable);
     graphEngine.setStyles(styles);
 
     const { graph, containerFrames } =
@@ -321,8 +319,7 @@ export async function renderScenarioCommon(scriptPath: string): Promise<{
     const graphEngine = new NetGraph(logger);
     const layoutEngine = new LayoutEngine(logger);
 
-    const documentVariable = visitor.getScope()
-        .variables.get(GlobalDocumentName)! as unknown as DocumentVariable;
+    const documentVariable = visitor.getBuiltInVariable(GlobalDocumentName) as unknown as DocumentVariable;
     const styles = getStylesFromDocument(documentVariable);
     graphEngine.setStyles(styles);
 

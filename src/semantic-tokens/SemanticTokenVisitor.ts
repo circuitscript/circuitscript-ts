@@ -148,14 +148,13 @@ export class SemanticTokensVisitor extends BaseVisitor {
         // Create new execution scope for function body validation
         const executionContextName = functionName + SymbolValidatorContext;
             
-        const newExecutor = this.enterNewChildContext(
-            this.executionStack,
-            this.getExecutor(),
-            executionContextName,
-            { netNamespace: "" },
-            [],
-            []
-        );
+        const newExecutor = this.enterNewChildContext({
+            executionStack: this.executionStack,
+            parentContext: this.getExecutor(),
+            scopeParentContext: this.getExecutor(),
+            contextName: executionContextName,
+            options: { netNamespace: "" },
+        });
 
         // Visit function body expressions
         this.runExpressions(newExecutor, ctx.function_expr());

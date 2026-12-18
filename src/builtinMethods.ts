@@ -11,7 +11,7 @@ import { HighImpedanceValue, HIGH_IMPEDANCE, NumericValue, numeric, resolveToNum
 import { CallableParameter, CFunctionEntry, ImportedLibrary, NetTypes } from "./objects/types.js";
 import { assertDefined, getOrThrow, unwrapValue } from "./utils.js";
 import { RuntimeExecutionError, ScenarioRuntimeError } from "./errors.js";
-import { BaseNamespace, ComponentTypes, GlobalDocumentName } from "./globals.js";
+import { ComponentTypes, GlobalDocumentName } from "./globals.js";
 import { ClassComponent } from "./objects/ClassComponent.js";
 import { Net } from "./objects/Net.js";
 import { PinId, PinIdType } from "./objects/PinDefinition.js";
@@ -84,8 +84,8 @@ export const builtInBehaviorFunctionsNamesList: string[] = [
 ];
 
 export function linkBuiltInFunctions(context: ExecutionContext, visitor: BaseVisitor): void {
-
-    context.createFunction(BaseNamespace, 'print', (params) => {
+    const namespace = context.namespace;
+    context.createFunction(namespace, 'print', (params) => {
         const args = getPositionParams(params);
         const items = args.map(item => {
             return toString(unwrapValue(item));
@@ -100,7 +100,7 @@ export function linkBuiltInFunctions(context: ExecutionContext, visitor: BaseVis
         return [visitor, printedValue];
     });
 
-    context.createFunction(BaseNamespace, 'erc_set', (params) => {
+    context.createFunction(namespace, 'erc_set', (params) => {
         const [ruleName, severityLevel] = getPositionParams(params);
 
         // Check that rule exists
@@ -113,13 +113,13 @@ export function linkBuiltInFunctions(context: ExecutionContext, visitor: BaseVis
         }
 
         // For initial stage, only have global ERC rules
-        const globalDocument = visitor.getScope().variables.get(GlobalDocumentName);
+        const globalDocument = visitor.getBuiltInVariable(GlobalDocumentName);
         globalDocument.rules[ruleName] = severityLevel;
 
         return [visitor];
     });
 
-    context.createFunction(BaseNamespace, 'erc_get', (params) => {
+    context.createFunction(namespace, 'erc_get', (params) => {
         const [ruleName] = getPositionParams(params);
 
         // Check that rule exists
@@ -128,13 +128,13 @@ export function linkBuiltInFunctions(context: ExecutionContext, visitor: BaseVis
         }
 
         // For initial stage, only have global ERC rules
-        const globalDocument = visitor.getScope().variables.get(GlobalDocumentName);
+        const globalDocument = visitor.getBuiltInVariable(GlobalDocumentName);
         const result = globalDocument.rules[ruleName] ?? "unknown";
 
         return [visitor, result];
     });
 
-    context.createFunction(BaseNamespace, 'net_get', (params) => {
+    context.createFunction(namespace, 'net_get', (params) => {
         let componentParam;
         let useComponent: ClassComponent;
         let usePinId: PinId;
@@ -165,7 +165,7 @@ export function linkBuiltInFunctions(context: ExecutionContext, visitor: BaseVis
         return [visitor, result];
     });
 
-    context.createFunction(BaseNamespace, 'pin_set_type', (params) => {
+    context.createFunction(namespace, 'pin_set_type', (params) => {
         let useComponent: ClassComponent;
         let usePinId: PinId;
 
@@ -210,7 +210,7 @@ export function linkBuiltInFunctions(context: ExecutionContext, visitor: BaseVis
         throw `Invalid pin ${usePinId} for component ${useComponent}`;
     });
 
-    context.createFunction(BaseNamespace, 'pin_get_type', (params) => {
+    context.createFunction(namespace, 'pin_get_type', (params) => {
         let useComponent: ClassComponent;
         let usePinId: PinId;
 
@@ -242,7 +242,7 @@ export function linkBuiltInFunctions(context: ExecutionContext, visitor: BaseVis
         throw `Invalid pin ${usePinId} for component ${useComponent}`;
     });
 
-    context.createFunction(BaseNamespace, 'has_pin', (params) => {
+    context.createFunction(namespace, 'has_pin', (params) => {
         let useComponent!: ClassComponent;
         let usePinId!: PinId;
 
@@ -267,7 +267,7 @@ export function linkBuiltInFunctions(context: ExecutionContext, visitor: BaseVis
         return [visitor, useComponent.hasPin(usePinId)];
     });
 
-    context.createFunction(BaseNamespace, 'pins_match', (params) => {
+    context.createFunction(namespace, 'pins_match', (params) => {
         const args = getPositionParams(params);
 
         const component = args[0];
@@ -293,7 +293,7 @@ export function linkBuiltInFunctions(context: ExecutionContext, visitor: BaseVis
 
     builtInFunctions.forEach(([functionName, functionImpl]) => {
         if (functionImpl !== null){
-            context.createFunction(BaseNamespace, functionName, params => {
+            context.createFunction(namespace, functionName, params => {
                 const args = getPositionParams(params);
                 const functionReturn = functionImpl(...args);
                 return [visitor, functionReturn];
@@ -357,8 +357,8 @@ function resolveComponentPin(scenario: Scenario, args: unknown[],
 }
 
 export function linkScenarioFunctions(context: ExecutionContext, visitor: BaseVisitor): void {
-
-    context.createFunction(BaseNamespace, 'set_voltage_diff', (params) => {
+    const namespace = context.namespace;
+    context.createFunction(namespace, 'set_voltage_diff', (params) => {
         const args = getPositionParams(params);
         const scope = visitor.getScope();
         const scenario = assertDefined(visitor.getExecutor().resolveScenario(), "No active scenario");
@@ -399,7 +399,7 @@ export function linkScenarioFunctions(context: ExecutionContext, visitor: BaseVi
         return [visitor];
     });
 
-    context.createFunction(BaseNamespace, 'set_voltage', (params) => {
+    context.createFunction(namespace, 'set_voltage', (params) => {
         const args = getPositionParams(params);
         const scenario = assertDefined(visitor.getExecutor().resolveScenario(), "No active scenario");
 
@@ -444,7 +444,7 @@ export function linkScenarioFunctions(context: ExecutionContext, visitor: BaseVi
         return [visitor];
     });
 
-    context.createFunction(BaseNamespace, 'set_net_voltage', (params) => {
+    context.createFunction(namespace, 'set_net_voltage', (params) => {
         const args = getPositionParams(params);
         const netName = args[0] as string;
         const voltage = args[1] as NumericValue;
@@ -460,7 +460,7 @@ export function linkScenarioFunctions(context: ExecutionContext, visitor: BaseVi
         return [visitor];
     });
 
-    context.createFunction(BaseNamespace, 'voltage', (params) => {
+    context.createFunction(namespace, 'voltage', (params) => {
         const args = getPositionParams(params);
         const scope = visitor.getScope();
         const scenario = assertDefined(visitor.getExecutor().resolveScenario(), "No active scenario");
@@ -480,7 +480,7 @@ export function linkScenarioFunctions(context: ExecutionContext, visitor: BaseVi
         return [visitor, voltageValue];
     });
 
-    context.createFunction(BaseNamespace, 'voltage_net', (params) => {
+    context.createFunction(namespace, 'voltage_net', (params) => {
         const args = getPositionParams(params);
         const scope = visitor.getScope();
         const scenario = assertDefined(visitor.getExecutor().resolveScenario(), "No active scenario");
@@ -497,7 +497,7 @@ export function linkScenarioFunctions(context: ExecutionContext, visitor: BaseVi
         return [visitor, voltageValue];
     });
 
-    context.createFunction(BaseNamespace, 'resistance', (params) => {
+    context.createFunction(namespace, 'resistance', (params) => {
         const args = getPositionParams(params);
         const scope = visitor.getScope();
         const scenario = assertDefined(visitor.getExecutor().resolveScenario(), "No active scenario");
@@ -519,7 +519,7 @@ export function linkScenarioFunctions(context: ExecutionContext, visitor: BaseVi
         return [visitor, numeric(resistanceValue)];
     });
 
-    context.createFunction(BaseNamespace, 'resistance_net', (params) => {
+    context.createFunction(namespace, 'resistance_net', (params) => {
         const args = getPositionParams(params);
         const scope = visitor.getScope();
         const scenario = assertDefined(visitor.getExecutor().resolveScenario(), "No active scenario");
@@ -544,7 +544,7 @@ export function linkScenarioFunctions(context: ExecutionContext, visitor: BaseVi
         return [visitor, numeric(resistanceValue)];
     });
 
-    context.createFunction(BaseNamespace, 'evaluate', (_params) => {
+    context.createFunction(namespace, 'evaluate', (_params) => {
         // Captured once: behavior evaluation overwrites functionCallCtx
         const evalCtx = visitor.functionCallCtx;
         const scope = visitor.getScope();
@@ -644,7 +644,7 @@ export function linkScenarioFunctions(context: ExecutionContext, visitor: BaseVi
     });
 
     // Returns true if the passed in argument is a high impedance value
-    context.createFunction(BaseNamespace, 'is_z', (params) => {
+    context.createFunction(namespace, 'is_z', (params) => {
         const args = getPositionParams(params);
         if (args.length > 1) {
             throw new RuntimeExecutionError('Invalid parameters');
@@ -652,7 +652,7 @@ export function linkScenarioFunctions(context: ExecutionContext, visitor: BaseVi
         return [visitor, args[0] instanceof HighImpedanceValue];
     });
 
-    context.createFunction(BaseNamespace, 'expect', (params) => {
+    context.createFunction(namespace, 'expect', (params) => {
         if (!assertDefined(visitor.getScope().scenario, "No active scenario").evaluateCalled) {
             throw new RuntimeExecutionError('expect: evaluate() has not been called');
         }
@@ -666,7 +666,7 @@ export function linkScenarioFunctions(context: ExecutionContext, visitor: BaseVi
     });
 
     // The params can be an array
-    context.createFunction(BaseNamespace, 'short', (params) => {
+    context.createFunction(namespace, 'short', (params) => {
         const args = getPositionParams(params);
         const scope = visitor.getScope();
         const scenario = assertDefined(visitor.getExecutor().resolveScenario(), "No active scenario");
@@ -699,11 +699,11 @@ export function linkScenarioFunctions(context: ExecutionContext, visitor: BaseVi
         return [visitor];
     });
 
-    context.createFunction(BaseNamespace, 'open', (_params) => {
+    context.createFunction(namespace, 'open', (_params) => {
         return [visitor];
     });
 
-    context.createFunction(BaseNamespace, 'drive', (params) => {
+    context.createFunction(namespace, 'drive', (params) => {
         const args = getPositionParams(params);
 
         const scope = visitor.getScope();
@@ -736,7 +736,7 @@ export function linkScenarioFunctions(context: ExecutionContext, visitor: BaseVi
     });
 
 
-    context.createFunction(BaseNamespace, 'drive_modify', (params) => {
+    context.createFunction(namespace, 'drive_modify', (params) => {
         const args = getPositionParams(params);
 
         const scope = visitor.getScope();
@@ -763,7 +763,7 @@ export function linkScenarioFunctions(context: ExecutionContext, visitor: BaseVi
      * Creates a pull condition from a given pin to another pin. This can be 
      * used to create pull-ups or pull-downs between pins.
      */
-    context.createFunction(BaseNamespace, 'set_pull', (params) => {
+    context.createFunction(namespace, 'set_pull', (params) => {
         const args = getPositionParams(params);
         const scope = visitor.getScope();
         const scenario = assertDefined(visitor.getExecutor().resolveScenario(), "No active scenario");

@@ -225,6 +225,14 @@ export class AnyReference {
     toString(): string {        
         return `[${this.referenceName} name: ${this.name} trailers:${this.trailers} found: ${this.found}]`;
     }
+
+    toVariableString(): string {
+        if (this.trailers.length > 0) {
+            return `${this.name}${this.trailers.join('.')}`;
+        } else {
+            return this.name as string;
+        }
+    }
 }
 
 

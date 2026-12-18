@@ -340,8 +340,7 @@ export async function renderScriptCustom(scriptData: string, outputPaths: string
             //     console.log(instance.pinNets);
             // }
 
-            const documentVariable = visitor.getScope()
-                .variables.get(GlobalDocumentName) as unknown as DocumentVariable;
+            const documentVariable = visitor.getBuiltInVariable(GlobalDocumentName) as unknown as DocumentVariable;
 
             if (enableBom) {
                 const bomConfig = documentVariable.bom;

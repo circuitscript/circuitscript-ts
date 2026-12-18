@@ -13,8 +13,7 @@ export class NgSpiceNetListOutputHandler extends ParseOutputHandler {
         if (outputPath !== null && fileExtension === "cir") {
             const netlist = visitor.getNetList();
 
-            const globalDocument =
-                visitor.getScope().variables.get(GlobalDocumentName) as { sim?: { title?: string } };
+            const globalDocument = visitor.getBuiltInVariable(GlobalDocumentName) as { sim?: { title?: string } };
 
             const models: string[] = [];
             const lines: (string|string[])[] = [];

@@ -772,6 +772,11 @@ export class ParserVisitor extends BaseVisitor {
         const stack = [...this.executionStack];
 
         const drawing = new SymbolDrawingCommands((variables, dataKeysOnly) => {
+
+            if (!variables.has('refdes')){
+                variables.set('refdes', '?A');
+            }
+
             if (variables && paramIds.length > 0) {
                 // Evaluate into an object
                 const obj = {};
@@ -1335,8 +1340,11 @@ export class ParserVisitor extends BaseVisitor {
         }
 
         if (moduleComponent.moduleContainsExpressions === undefined){
-            throw 'Module has no `contains` block defined!';
+            this.throwWithContext(ctx, "Module has no `contains` block defined!");
         }
+
+        // Use this as a placeholder.
+        moduleComponent.setParam(ModuleContainsKeyword, true);
 
         this.setResult(ctx, moduleComponent);
     }
@@ -1564,7 +1572,7 @@ export class ParserVisitor extends BaseVisitor {
         }
 
         // setup the scenario methods
-        linkScenarioFunctions(this.getExecutor(), this);
+        linkScenarioFunctions(this.builtInContext, this);
         this.log('done linking scenario functions');
 
         const originalNetMap = scope.netMap;
@@ -1594,7 +1602,7 @@ export class ParserVisitor extends BaseVisitor {
         scope.netMap = originalNetMap;
         scope.scenario = null;
 
-        unlinkScenarioFunctions(this.getExecutor());
+        unlinkScenarioFunctions(this.builtInContext);
     }
 
     visitBehavior_block = (ctx: Behavior_blockContext): void => {
@@ -1780,12 +1788,11 @@ export class ParserVisitor extends BaseVisitor {
             const reference = this.visitResult(ctxDataExpr) as AnyReference;
             if (reference.found) {
                 referenceType = reference.type;
-                dataResult = unwrapValue(reference);
-            } else {
+
                 const { trailers = [], rootValue = null } = reference;
-                if (rootValue instanceof ClassComponent && trailers.length > 0 
+                if (rootValue instanceof ClassComponent && trailers.length > 0
                     && trailers[0] === ModuleContainsKeyword) {
-                    
+                        
                     dataResult = rootValue;
                     const moduleLocation = this.placeModuleContains(dataResult as ModuleComponent);
                     if (moduleLocation !== null) {
@@ -1793,9 +1800,11 @@ export class ParserVisitor extends BaseVisitor {
                         this.setResult(ctx, [moduleLocation.component, moduleLocation.pin]);
                         return;
                     }
-                } else {
-                    dataResult = reference;
                 }
+
+                dataResult = unwrapValue(reference);
+            } else {
+                dataResult = reference;
             }
 
         } else if (ctxAssignmentExpr) {
@@ -1941,15 +1950,16 @@ export class ParserVisitor extends BaseVisitor {
             "+/" + component.instanceName + Delimiter1 + component.moduleCounter
         );
 
-        this.enterNewChildContext(
+        this.enterNewChildContext({
             executionStack,
-            executor,
-            executionContextName,
-            { 
+            parentContext: executor,
+            contextName: executionContextName,
+            options: {
                 netNamespace: tmpNamespace,
                 componentNamespace,
-            }, [], []
-        );
+            },
+            scopeParentContext: executor,
+        });
 
         component.moduleCounter += 1;
 
@@ -2321,6 +2331,7 @@ export class ParserVisitor extends BaseVisitor {
 
         const resolveNet = this.createNetResolver(executionStack);
         const resolveComponentPinNet = this.createComponentPinNetResolver(executionStack);
+        const parentCtx = executionStack[executionStack.length - 1];
 
         const __runFunc = (passedInParameters:CallableParameter[], 
             options: CFunctionOptions): [
@@ -2337,9 +2348,16 @@ export class ParserVisitor extends BaseVisitor {
             
             const executionContextName = `${functionName}-${functionCounterIndex}`;
         
-            const newExecutor = this.handleEnterContext(executor, executionStack, 
-                executionContextName, ctx, options, 
-                funcDefinedParameters, passedInParameters);
+            const newExecutor = this.handleEnterContext({
+                executor,
+                executionStack,
+                contextName: executionContextName,
+                ctx,
+                options,
+                funcDefinedParameters,
+                passedInParameters,
+                scopeParentContext: parentCtx
+            });
 
             const sameComponentNamespace = executor.componentNamespace === options.componentNamespace;
             if (sameComponentNamespace){
@@ -3466,7 +3484,7 @@ export class ParserVisitor extends BaseVisitor {
         if (explicitMode) {
             return explicitMode;
         }
-        const document = this.getScope().variables.get(GlobalDocumentName);
+        const document = this.getBuiltInVariable(GlobalDocumentName);
         const value = document?.[FrameParamKeys.RefdesAssignment];
         if (value === undefined) {
             return RefdesAssignmentMode.Indexed;
@@ -3692,7 +3710,7 @@ export class ParserVisitor extends BaseVisitor {
         frameComponent: ClassComponent | null
     } {
         const baseScope = this.getScope();
-        const document = baseScope.variables.get(GlobalDocumentName);
+        const document = this.getBuiltInVariable(GlobalDocumentName);
 
         let frameComponent: ClassComponent | null = null;
 

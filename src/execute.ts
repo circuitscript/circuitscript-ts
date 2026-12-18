@@ -64,6 +64,7 @@ export interface ExecutionContextOptions {
     warnLogger: WarnLogger;
     settings: ExecutionSettings;
     parent: ExecutionContext | null;
+    scopeParentContext: ExecutionContext | null;
 };
 
 export class ExecutionContext {
@@ -123,6 +124,9 @@ export class ExecutionContext {
 
     parentContext: ExecutionContext;
 
+    // Enclosing/parent scope to resolve variables/symbols/IDs.
+    scopeParentContext: ExecutionContext | null = null;
+    
     // If true, the component angle will be adjusted based on the
     // wire that it is connected to.
     componentAngleFollowsWire = true;
@@ -149,6 +153,7 @@ export class ExecutionContext {
         warnLogger,
         settings,
         parent,
+        scopeParentContext
     }: ExecutionContextOptions) {
         this.settings = settings;
         this.name = name;
@@ -164,14 +169,18 @@ export class ExecutionContext {
         }, () => this.isLogging);
         
         this.scope.scopeLevel = scopeLevel;
-
+        
         this.setupRoot();
-
+        
         this.silent = silent;
-
+        
         this.log(`create new execution context, namespace: ${this.namespace}, name: ${this.name}, netNamespace: ${netNamespace}, componentNamespace: ${this.componentNamespace}, level: ${this.scope.scopeLevel}`);
+        
         this.parentContext = parent;
+        this.scopeParentContext = scopeParentContext;
+
         this.warnLogger = warnLogger;
+
     }
 
     /** True if log() output goes anywhere (logger enabled or console not
@@ -1423,12 +1432,45 @@ export class ExecutionContext {
         return this.scope.functions.get(functionName)!;
     }
 
+    resolveVariable(executionStack: ExecutionContext[], idName: string,
+        trailers: string[] = []): AnyReference {
+        this.log('resolve id name:', idName, 'trailers:', trailers);
+
+        let depth = 0;
+        let useCtx = this as ExecutionContext;
+
+        // Check enclosing scopes
+        while (useCtx !== null && depth < 1000) {
+            const result = this.searchScopeForId(useCtx, idName, trailers);
+            this.log('check scope for id: ', depth, result);
+            if (result.found) {
+                return result;
+            }
+
+            depth++;
+            useCtx = useCtx.scopeParentContext as ExecutionContext;
+        }
+
+        return this.referenceNotFound(idName, trailers);
+    }
+
+    private referenceNotFound(idName: string, trailers: string[],
+        trailerIndex = 0): DeclaredReference {
+
+        return new DeclaredReference({
+            found: false,
+            name: idName,
+            trailers,
+            trailerIndex,
+        });
+    }
+
     /**
      * Resolves a variable, component instance, or function by searching through
      * the execution stack. Searches from most recent to oldest execution 
      * context until a match is found.
      */
-    resolveVariable(executionStack: ExecutionContext[], idName: string, 
+    resolveVariable2(executionStack: ExecutionContext[], idName: string, 
         trailers:string[] = []): AnyReference {
 
         this.log('resolve variable name:', idName, 'trailers:', trailers);
@@ -1499,10 +1541,74 @@ export class ExecutionContext {
             }
         }
 
-        return new DeclaredReference({
-            found: false,
-            name: idName,
-        });
+        return this.referenceNotFound(idName, trailers);
+    }
+
+    private searchScopeForId(context: ExecutionContext, idName: string, 
+        trailers: string[]): AnyReference {
+        
+        // Check if the idName is a library name
+        const binding = context.scope.libraries.get(idName);
+
+        const isLibrary = binding !== undefined
+            && binding.namespaceImport;
+
+        let isVariable = context.scope.variables.has(idName);
+
+        // TODO: idName will not resolve due to different naming
+        // format of instances
+        let isComponentInstance = context.scope.instances.has(idName);
+
+        const functionPath = `${context.namespace}${idName}`;
+        const functionExists = context.hasFunction(functionPath);
+
+        if (isLibrary || isVariable || isComponentInstance || functionExists) {
+            let useValue: any = null;
+            let referenceType: ReferenceTypes = ReferenceTypes.unknown;
+
+            if (!isComponentInstance && (useValue instanceof ClassComponent)) {
+                isComponentInstance = true;
+                isVariable = false;
+            }
+
+            if (isVariable) {
+                useValue = context.scope.variables.get(idName);
+                referenceType = ReferenceTypes.variable;
+            } else if (isComponentInstance) {
+                useValue = context.scope.instances.get(idName);
+                referenceType = ReferenceTypes.instance;
+            } else if (functionExists) {
+                useValue = context.getFunction(functionPath);
+                referenceType = ReferenceTypes.function;
+            } else if (isLibrary) {
+                useValue = binding!.library;
+                referenceType = ReferenceTypes.library;
+            }
+
+            const tmpReference = this.resolveTrailers(
+                referenceType,
+                useValue,
+                trailers
+            );
+
+            return new DeclaredReference({
+                type: referenceType,
+                found: (tmpReference.value !== undefined),
+                rootValue: tmpReference.rootValue,
+                value: tmpReference.value,
+                name: idName,
+                trailers,
+            });
+        }
+
+        // Check functions merged in by `from ... import`; later
+        // imports have precedence.
+        const merged = this.findLibrarySpecifiedSymbol(context, idName);
+        if (merged !== null) {
+            return merged;
+        }
+
+        return this.referenceNotFound(idName, trailers);
     }
 
     /**

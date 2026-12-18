@@ -481,14 +481,14 @@ export class SymbolValidatorVisitor extends BaseVisitor {
             return ['position', index, null];
         });
 
-        const newExecutor = this.enterNewChildContext(
-            this.executionStack,
-            this.getExecutor(),
-            executionContextName,
-            { netNamespace: "" },
+        const newExecutor = this.enterNewChildContext({
+            executionStack: this.executionStack,
+            parentContext: this.getExecutor(),
+            contextName: executionContextName,
+            options: { netNamespace: "" },
             funcDefinedParameters,
-            passedInParamsNull
-        );
+            passedInParameters: passedInParamsNull,
+        });
 
         // Add function parameters as variables in the function scope
         funcDefinedParameters.forEach(param => {
@@ -599,7 +599,7 @@ export class SymbolValidatorVisitor extends BaseVisitor {
     }
 
     private withScenarioFunctions(callback: () => void): void {
-        linkScenarioFunctions(this.getExecutor(), this);
+        linkScenarioFunctions(this.builtInContext, this);
         this.builtInMethods = [
             ...builtInFunctionsNamesList,
             ...builtInBehaviorFunctionsNamesList,
@@ -607,7 +607,7 @@ export class SymbolValidatorVisitor extends BaseVisitor {
 
         callback();
 
-        unlinkScenarioFunctions(this.getExecutor());
+        unlinkScenarioFunctions(this.builtInContext);
         this.builtInMethods = [
             ...builtInFunctionsNamesList
         ];
