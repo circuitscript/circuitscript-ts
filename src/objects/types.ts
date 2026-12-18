@@ -227,11 +227,7 @@ export class AnyReference {
     }
 
     toVariableString(): string {
-        if (this.trailers.length > 0) {
-            return `${this.name}${this.trailers.join('.')}`;
-        } else {
-            return this.name as string;
-        }
+        return this.name as string;
     }
 }
 

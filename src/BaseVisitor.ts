@@ -168,6 +168,7 @@ export class BaseVisitor extends CircuitScriptParserVisitor<unknown> {
     protected componentCreationIndex = 0;
 
     functionCallCtx?: ParserRuleContext;
+    lastUndefinedName: AnyReference | null = null;
 
     constructor(silent = false, 
         onErrorHandler: OnErrorHandler | null = null,
@@ -493,6 +494,8 @@ export class BaseVisitor extends CircuitScriptParserVisitor<unknown> {
 
         let currentReference: AnyReference;
 
+        this.lastUndefinedName = null;
+
         this.log('resolve variable ctx: ' + ctx.getText(), 'atomId', atomId);
         // `foo.bar` keeps the namespace; `foo()` or `foo` may be a merged function `foo`.
         // const isMemberAccess = ctx.trailer(0)?.non_call_trailer()?.ID() != null;
@@ -509,6 +512,7 @@ export class BaseVisitor extends CircuitScriptParserVisitor<unknown> {
         let resultValue = currentReference;
 
         if (throwUndefined && !resultValue.found) {
+            this.lastUndefinedName = resultValue;
             this.throwWithContext(ctx, 'Name not found: ' + resultValue.toVariableString());
         }
 
@@ -974,7 +978,21 @@ export class BaseVisitor extends CircuitScriptParserVisitor<unknown> {
 
         const ctxParameters = ctx.parameters();
         if (ctxParameters) {
-            parameters = this.visitResult(ctxParameters);
+
+            // If the 'defined' method, then go ahead to parse within a 
+            // try-catch.
+            if (currentReference.found && currentReference.name === 'defined' 
+                && currentReference.trailers.length === 0) {
+                
+                try {
+                    parameters = this.visitResult(ctxParameters);
+                } catch (err) {
+                    this.log('`defined` function params threw err: ', err);
+                    parameters = [["position", 0, this.lastUndefinedName]];
+                }
+            } else {
+                parameters = this.visitResult(ctxParameters);
+            }
         }
 
         const useNetNamespace = this.getNetNamespace(

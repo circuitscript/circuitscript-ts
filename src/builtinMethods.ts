@@ -8,7 +8,7 @@ import Big from "big.js";
 import { BaseVisitor } from "./BaseVisitor.js";
 import { ExecutionContext } from "./execute.js";
 import { HighImpedanceValue, HIGH_IMPEDANCE, NumericValue, numeric, resolveToNumericValue } from "./objects/NumericValue.js";
-import { CallableParameter, CFunctionEntry, ImportedLibrary, NetTypes } from "./objects/types.js";
+import { AnyReference, CallableParameter, CFunctionEntry, ImportedLibrary, NetTypes } from "./objects/types.js";
 import { assertDefined, getOrThrow, unwrapValue } from "./utils.js";
 import { RuntimeExecutionError, ScenarioRuntimeError } from "./errors.js";
 import { ComponentTypes, GlobalDocumentName } from "./globals.js";
@@ -59,6 +59,8 @@ const builtInFunctions: [name: string, impl: ((args: any) => any) | null][] = [
 
     // Returns the net of the current cursor
     ['net_get', null],
+
+    ['defined', null],
 ];
 
 export const builtInFunctionsNamesList:string[] = builtInFunctions.map(item => item[0]);
@@ -289,6 +291,19 @@ export function linkBuiltInFunctions(context: ExecutionContext, visitor: BaseVis
         } else {
             throw `Invalid parameters for pins_match`;
         }
+    });
+
+    context.createFunction(namespace, 'defined', (params) => {
+        const args = getPositionParams(params);
+
+        let result = false;
+        if (args[0] instanceof AnyReference && args[0].found) {
+            result = true;
+        } else if (args[0] instanceof NumericValue || typeof args[0] === "string") {
+            result = true;
+        }
+
+        return [visitor, result];
     });
 
     builtInFunctions.forEach(([functionName, functionImpl]) => {

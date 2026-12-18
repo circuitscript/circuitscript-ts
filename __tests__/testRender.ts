@@ -689,13 +689,13 @@ wire left 100
     });
 
     test('contains on a non-module component', async () => {
-        const script = [
-            'from "std" import *',
-            'R1 = res(1k)',
-            'at R1.contains',
-        ].join('\n');
+        const script = `
+from "std" import *
+R1 = res(1k)
+at R1.contains
+`;
         const { hasError } = await runScript(script);
-        expect(hasError).toEqual(false);
+        expect(hasError).toEqual(true);
     });
 
     test('generated net rename throws when the attempt limit is exhausted', async () => {

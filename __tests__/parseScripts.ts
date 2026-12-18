@@ -486,11 +486,7 @@ print(tmp.color)
 
 tmp.prop123 = "hello"
 print(tmp.prop123)
-
-# test undefined parameter
-print(tmp.hello)
-
-`, ['"red"', '"hello"', 'undefined']);
+`, ['"red"', '"hello"']);
 
 export const inlineScript57 = new ScriptTest(`
 # Test setting of global net parameters
@@ -1420,6 +1416,12 @@ sheet column:
     add res(1k)
     print("ok")
 `, ['"ok"']);
+
+export const inlineScript153 = new ScriptTest(`
+a = 1
+print(defined(a))
+print(defined(b))
+`, ['true', 'false']);
 
 const scriptPath = '__tests__/testData/parseData';
 

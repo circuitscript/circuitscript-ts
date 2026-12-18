@@ -68,7 +68,7 @@ def mk_undeclared():
         pins: 1
         display: create graphic (params):
             pin: 1, "1", "passive", 0, 0, 0, 0, pin_only=true
-            if undeclared_name:
+            if defined(undeclared_name):
                 label: "UNDECL_IF", 0, -10
             else:
                 label: "UNDECL_ELSE", 0, -10
@@ -81,7 +81,7 @@ def mk_undeclared_elif():
             pin: 1, "1", "passive", 0, 0, 0, 0, pin_only=true
             if false:
                 label: "UNDECL2_IF", 0, -10
-            else if undeclared_other:
+            else if defined(undeclared_other):
                 label: "UNDECL2_ELIF", 0, -10
             else:
                 label: "UNDECL2_ELSE", 0, -10

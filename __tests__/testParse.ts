@@ -954,6 +954,17 @@ def sub():
 
     testInlineScriptTest('test component parameters', inlineScript56);
 
+    test('reading an undefined component parameter throws', async () => {
+        const message = await runScriptExpectError(`
+tmp = create component:
+    pins: 2
+
+print(tmp.hello)
+`);
+
+        expect(message).toContain('Name not found: tmp.hello');
+    });
+
     testInlineScriptTest('test setting of net params', inlineScript57);
 
     testInlineScriptTest('test function return values and referenced values', inlineScript58);
@@ -1320,13 +1331,13 @@ add 5
         expect(message).not.toContain('Function definition');
     });
 
-    test('add on an undeclared name keeps the not-found error', async () => {
+    test('add on an undeclared name reports name not found', async () => {
         const message = await runScriptExpectError(`
 from "std" import *
 add nothing_here
 `);
 
-        expect(message).toContain('Could not find component: nothing_here');
+        expect(message).toContain('Name not found: nothing_here');
     });
 
     test('calling a variable that shadowed a function reports Invalid function', async () => {
@@ -1412,9 +1423,9 @@ describe('undefined function reference', () => {
         ['property access', 'foo.bar'],
         ['array access', 'foo[0]'],
         ['property access after call', 'foo().bar'],
-    ])('%s does not throw', async (_, expression) => {
-        const { hasError } = await runScript(`a = ${expression}\n`);
-        expect(hasError).toBe(false);
+    ])('%s throws name not found', async (_, expression) => {
+        const message = await runScriptExpectError(`a = ${expression}\n`);
+        expect(message).toContain('Name not found: foo');
     });
 });
 

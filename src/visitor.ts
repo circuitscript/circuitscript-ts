@@ -2757,7 +2757,8 @@ export class ParserVisitor extends BaseVisitor {
             const ctxDataExpr = ctx.data_expr();
             
             if (ctxDataExpr) {
-                this.setResult(ctxDataExpr, { keepReference: true });
+                this.setResult(ctxDataExpr, { keepReference: true, 
+                    throwUndefined: false});
                 dataValue = this.visitResult(ctxDataExpr);
 
                 if (typeof dataValue === "string") {

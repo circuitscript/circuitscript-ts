@@ -55,6 +55,7 @@ import {
     inlineScript132,
     inlineScript133,
     inlineScript139,
+    inlineScript153,
 } from './parseScripts.js';
 
 function testInlineScriptTest(description: string, scriptTest: ScriptTest<unknown>): void {
@@ -103,6 +104,7 @@ describe('builtin methods', () => {
         ['pins_match does not duplicate pin matched by name and alt name', inlineScript129],
         ['pins_match is case sensitive', inlineScript130],
         ['pins_match returns numeric and string pin ids', inlineScript139],
+        ['defined function', inlineScript153],
 
     ])('built-in functions - %s',  async (description, scriptTest) =>
         await expectInlineScriptTest(description, scriptTest)
