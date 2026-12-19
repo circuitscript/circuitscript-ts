@@ -824,6 +824,11 @@ export class ExecutionContext {
             const useLabelComponent = labelComponent._pointLinkComponent ? labelComponent._pointLinkComponent: labelComponent;
 
             const labelNetName = useLabelComponent.getParam('net_name');
+
+            if (!useBusComponent.hasParam('bus_name')){
+                throw 'Bus name is not defined';
+            }
+
             const busName = useBusComponent.getParam('bus_name') ?? null;
             const useBusName = busName !== null ? `${busName}.` : '';
 

@@ -1418,6 +1418,40 @@ describe('undefined function reference', () => {
     });
 });
 
+describe('bus without a name', () => {
+    const mkScript = (busParams: string, connection: string): string => `
+from "std" import *
+bus1 = create bus:
+    ${busParams}
+
+${connection}
+`;
+
+    const labelToBus = 'at label("hello")\nwire right 100\nto bus1';
+    const busToLabel = 'at bus1\nwire right 100\nto label("hello")';
+
+    test.each([
+        ['label to bus', labelToBus],
+        ['bus to label', busToLabel],
+    ])('connecting %s throws', async (_, connection) => {
+        const script = mkScript('pins: "A", "B"', connection);
+        const err = await runScriptExpectErrorObject(script);
+
+        expect(err.message).toContain('Bus name is not defined');
+        const toLine = script.split('\n').findIndex(line => line.startsWith('to ')) + 1;
+        expect(err.startToken.line).toBe(toLine);
+    });
+
+    test.each([
+        ['label to bus', labelToBus],
+        ['bus to label', busToLabel],
+    ])('connecting %s is allowed when the bus has a name', async (_, connection) => {
+        const { hasError } = await runScript(
+            mkScript('name: "tmp"\n    pins: "A", "B"', connection));
+        expect(hasError).toBe(false);
+    });
+});
+
 describe('bare at: block tests', () => {
     test('bare at: block with no current component throws', async () => {
         const err = await runScriptExpectErrorObject(`

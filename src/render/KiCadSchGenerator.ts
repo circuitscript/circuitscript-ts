@@ -7,8 +7,8 @@
 
 import { createHash } from 'crypto';
 import { Geometry, GeometryProp, Feature, Textbox, HorizontalAlign, VerticalAlign } from './geometry.js';
-import { SymbolDrawing, PinRenderInfo, SymbolCustom } from './draw_symbols.js';
-import { SheetFrame, RenderComponent } from './layout.js';
+import { SymbolDrawing, PinRenderInfo, SimplePoint, SymbolCustom } from './draw_symbols.js';
+import { SheetFrame, RenderComponent, MergedWire } from './layout.js';
 import { ParserVisitor } from '../visitor.js';
 import { Id, RawAtom, raw, printTree } from './s_expressions.js';
 import { FrameParamKeys } from '../objects/Frame.js';
@@ -338,13 +338,16 @@ export class KiCadSchGenerator {
         const busLabels: N[] = [];
         const busWires: N[] = [];
         for (const rc of busComponents) {
-            const target = this.findBusLabelPosition(visitor, rc, labelComponents);
+            const target = this.findBusLabelPosition(
+                visitor, rc, labelComponents, sheetFrame.mergedWires);
             for (const { label, wire } of this.buildBusPinLabels(rc, pinNetMap, target)) {
+                // The wire is kept even if its label is a duplicate, otherwise
+                // the pin would be left unconnected.
+                busWires.push(wire);
                 const key = this.labelKey(label);
                 if (seenLabels.has(key)) continue;
                 seenLabels.add(key);
                 busLabels.push(label);
-                busWires.push(wire);
             }
         }
 
@@ -1216,26 +1219,55 @@ export class KiCadSchGenerator {
     }
 
     /**
-     * Position of the net label (the "bus label") on the same net as the
-     * bus's __BUS pin, or null if there is none.
+     * Position of the net label (the "bus label") wired to the bus's __BUS
+     * pin, or null if there is none. Several buses can share a net through
+     * separate labels of the same name, so the drawn wires are followed
+     * instead of matching on the net alone.
      */
     private findBusLabelPosition(
         visitor: ParserVisitor,
         bus: RenderComponent,
-        labelComponents: RenderComponent[]
+        labelComponents: RenderComponent[],
+        mergedWires: MergedWire[]
     ): { x: number; y: number } | null {
         const entries = [...visitor.getScope().netMap.getNets()];
         const busNets = new Set<string>();
+        const reached: SimplePoint[] = [];
         for (const [component, pinId, net] of entries) {
             if (component === bus.component &&
                 component.pins.get(pinId)?.pinType === PinTypes.Bus) {
                 busNets.add(net.toString());
+                const pos = bus.symbol.pinPosition(pinId);
+                reached.push([
+                    bus.x.toNumber() + pos.x.toNumber(),
+                    bus.y.toNumber() + pos.y.toNumber(),
+                ]);
             }
         }
-        for (const [component, , net] of entries) {
-            if (!component.isNetLabel || !busNets.has(net.toString())) continue;
-            const label = labelComponents.find(rc => rc.component === component);
-            if (label) return { x: label.x.toNumber(), y: label.y.toNumber() };
+
+        const samePoint = (a: SimplePoint, b: SimplePoint): boolean =>
+            Math.abs(a[0] - b[0]) < 1e-4 && Math.abs(a[1] - b[1]) < 1e-4;
+
+        const labels = labelComponents
+            .filter(rc => entries.some(([component, , net]) =>
+                component === rc.component && busNets.has(net.toString())))
+            .map((rc): SimplePoint => [rc.x.toNumber(), rc.y.toNumber()]);
+
+        // Merged segments only meet at their endpoints.
+        let segments = mergedWires
+            .filter(wire => busNets.has(wire.net?.net.toString()))
+            .flatMap(wire => wire.segments);
+
+        // Walk outwards from the bus pin; `reached` grows during the loop.
+        for (const point of reached) {
+            const label = labels.find(pt => samePoint(pt, point));
+            if (label) return { x: label[0], y: label[1] };
+
+            segments = segments.filter(segment => {
+                if (!segment.some(pt => samePoint(pt, point))) return true;
+                reached.push(...segment);
+                return false;
+            });
         }
         return null;
     }

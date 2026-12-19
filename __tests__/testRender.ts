@@ -185,6 +185,7 @@ describe('Render tests', () => {
         ['script138.cst', 'bare graphic with subtype no_connect, reused twice'],
         ['script139.cst', 'bare graphic with subtype text'],
         ['script145.cst', 'text() anchor parameter, left and right'],
+        ['script146.cst', 'multiple instances of same bus net drawn is drawn correctly'],
 
         ['script131.cst', 'place_default frame param: unplaced parts, nets and ground still drawn']
 

@@ -1470,6 +1470,66 @@ ${body}`;
             expect(parseLabels(output).some(l => l.text.includes('BUSX'))).toBe(false);
         });
 
+        test('buses on separate labels of the same name each get their own pin labels', async () => {
+            const text = `
+from "std" import *
+j1 = create component:
+    pins: 3
+    arrange:
+        left: 1, 2, 3
+j2 = create component:
+    pins: 3
+    arrange:
+        left: 1, 2, 3
+bus1 = create bus:
+    name: "tmp"
+    pins: "A", "B", "C"
+bus2 = create bus:
+    name: "tmp"
+    pins: "A", "B", "C"
+
+at bus1 pin "A"
+wire right 100 to j1 pin 1
+at bus1 pin "B"
+wire auto to j1 pin 2
+at bus1 pin "C"
+wire auto to j1 pin 3
+at label("hello")
+wire right 400
+to bus1
+
+at label("hello")
+wire right 400
+to bus2
+at bus2 pin "A"
+wire right 300 to j2 pin 1
+at bus2 pin "B"
+wire auto to j2 pin 2
+at bus2 pin "C"
+wire auto to j2 pin 3
+`;
+            const { output, visitor } = await generateSch(text, 'shared_label');
+            const labels = parseLabels(output);
+            const wires = parseWires(output);
+
+            for (const pin of ['A', 'B', 'C']) {
+                const matches = labels.filter(l => l.text === `hello.tmp.${pin}`);
+                expect(matches).toHaveLength(2);
+                expect(matches[0].x).not.toBe(matches[1].x);
+
+                // Each label wire leads to a separate component wire
+                for (const l of matches) {
+                    const labelWires = wiresAt(wires, l);
+                    expect(labelWires).toHaveLength(1);
+                    const [x1, y1] = labelWires[0];
+                    expect(wires.filter(w =>
+                        w[0] === x1 && w[1] === y1 ||
+                        w[2] === x1 && w[3] === y1)).toHaveLength(2);
+                }
+            }
+            expectLabelsMatchNetlist(output, visitor);
+        });
+
         test('bus inside a module keeps the inner namespace in the label', async () => {
             const { output, visitor } = await generateFixture('script115');
             const labels = parseLabels(output);

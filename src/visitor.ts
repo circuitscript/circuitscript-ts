@@ -221,7 +221,11 @@ export class ParserVisitor extends BaseVisitor {
 
                     refComponent = component;
                 } catch (err) {
-                    throw new RuntimeExecutionError(err.message, ctx);
+                    if (typeof err === "string") {
+                        throw new RuntimeExecutionError(err, ctx);
+                    } else {
+                        throw new RuntimeExecutionError(err.message, ctx);
+                    }
                 }
             });
 
