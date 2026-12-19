@@ -228,6 +228,14 @@ export class Textbox extends Flatten.Polygon {
         );
     }
 
+    /** Rotates the bounds about the anchor point to match the angle of the drawn text. */
+    rotateBounds(angleDegrees: number): Textbox {
+        const polygon = this.polygon.rotate(angleDegrees * Math.PI / 180,
+            new Flatten.Point(0, 0));
+        return new Textbox(this.id, this.text, this.anchorPoint, polygon,
+            this.style, this.textMeasurementBounds, this.label);
+    }
+
     private transformAnchorPoint(callback: (segment: Segment) => Segment): [x: number, y: number] {
         const anchorPointSegment = new Flatten.Segment(
             new Flatten.Point(0, 0),
@@ -821,6 +829,15 @@ export enum HorizontalAlign {
     Left = 'left',
     Center = 'center',
     Right = 'right',
+}
+
+export function isHorizontalAlign(value: unknown): value is HorizontalAlign {
+    return (Object.values(HorizontalAlign) as unknown[]).includes(value);
+}
+
+/** True for a numeric value that is a multiple of 90 */
+export function isRightAngle(value: unknown): value is NumericValue {
+    return value instanceof NumericValue && value.toNumber() % 90 === 0;
 }
 
 export enum VerticalAlign {

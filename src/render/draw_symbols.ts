@@ -10,7 +10,7 @@ import "./svgPatches.js";
 
 import { milsToMM } from "../helpers.js";
 import { ColorScheme, CustomSymbolParamTextSize, CustomSymbolPinIdSize, CustomSymbolPinTextSize, 
-    CustomSymbolRefDesSize, Defaults, PortArrowSize, PortPaddingHorizontal,
+    CustomSymbolRefDesSize, Defaults, ParamKeys, PortArrowSize, PortPaddingHorizontal,
     PortPaddingVertical, RenderFlags, SymbolPinSide, 
     defaultPinIdTextSize, defaultPinNameTextSize, defaultSymbolLineWidth,
     fontDisplayScale} from "../globals.js";
@@ -18,6 +18,8 @@ import Flatten from '@flatten-js/core';
 import { Feature, Geometry, GeometryProp, HorizontalAlign, HorizontalAlignProp, LabelStyle,
     Textbox, VerticalAlign,
     VerticalAlignProp,
+    isHorizontalAlign,
+    isRightAngle,
     resolveDominantBaseline} from "./geometry.js";
 import { Logger } from "../logger.js";
 import { PinTypes } from "../objects/PinTypes.js";
@@ -1326,6 +1328,9 @@ export enum PlaceHolderCommands {
     table = 'table',
 }
 
+/** Params drawn as the MPN label of a SymbolCustom; also used as the label id */
+export const MpnLabelKeys = ['MPN', 'mpn', 'manufacturer_pn'];
+
 /** Symbol that is generated only from pin definitions and does not have a 
  *  custom graphic to draw. */
 export class SymbolCustom extends SymbolGraphic {
@@ -1534,30 +1539,81 @@ export class SymbolCustom extends SymbolGraphic {
             }, "pin-id_*");
         } 
 
+        const refdesPlacement = this.getLabelPlacement(drawing,
+            ParamKeys.RefdesOffsetX, ParamKeys.RefdesOffsetY,
+            ParamKeys.RefdesAnchor, ParamKeys.RefdesAngle);
+
         const instanceName = drawing.variables.get('refdes');
-        instanceName && drawing.addLabel(
-            bodyWidthMM.neg().half(),
-            bodyHeightMM.neg().half().sub(milsToMM(20)),
+        instanceName && this.addPlacedLabel(drawing,
+            bodyWidthMM.neg().half().add(refdesPlacement.offsetX),
+            bodyHeightMM.neg().half().sub(milsToMM(20)).add(refdesPlacement.offsetY),
             instanceName, {
             fontSize: numeric(CustomSymbolRefDesSize),
-            anchor: HorizontalAlign.Left,
+            anchor: refdesPlacement.anchor,
+            angle: refdesPlacement.angle,
         }, "refdes");
 
-        const acceptedMPNKeys = ['MPN', 'mpn', 'manufacturer_pn'];
+        const mpnPlacement = this.getLabelPlacement(drawing,
+            ParamKeys.MpnOffsetX, ParamKeys.MpnOffsetY,
+            ParamKeys.MpnAnchor, ParamKeys.MpnAngle);
 
-        acceptedMPNKeys.some(key => {
+        MpnLabelKeys.some(key => {
             const labelValue = drawing.variables.get(key);
             if (labelValue !== undefined){
-                drawing.addLabel(
-                    bodyWidthMM.neg().half(), 
-                    bodyHeightMM.half().add(milsToMM(20)), 
+                this.addPlacedLabel(drawing,
+                    bodyWidthMM.neg().half().add(mpnPlacement.offsetX),
+                    bodyHeightMM.half().add(milsToMM(20)).add(mpnPlacement.offsetY),
                     labelValue, {
                     fontSize: numeric(CustomSymbolParamTextSize),
-                    anchor: HorizontalAlign.Left,
+                    anchor: mpnPlacement.anchor,
+                    angle: mpnPlacement.angle,
                     vanchor: VerticalAlign.Top,
                 }, key);
             }
         });
+    }
+
+    /** Adds a label whose bounds follow its angle. */
+    private addPlacedLabel(drawing: SymbolDrawing, x: NumericValue, y: NumericValue,
+        text: string, style: LabelStyle, name: string): void {
+        const { angle = numeric(0) } = style;
+        const label = Geometry.label(name, x, y, text, style);
+        drawing.items.push(label.rotateBounds(angle.toNumber()));
+    }
+
+    /** Reads the offset (mils, returned in mm), anchor and angle params of a label. */
+    private getLabelPlacement(drawing: SymbolDrawing, offsetXKey: ParamKeys,
+        offsetYKey: ParamKeys, anchorKey: ParamKeys, angleKey: ParamKeys):
+        { offsetX: NumericValue, offsetY: NumericValue, anchor: HorizontalAlign,
+            angle: NumericValue } {
+
+        const { variables } = drawing;
+
+        const getOffset = (key: ParamKeys): NumericValue => {
+            const value = variables.get(key) ?? numeric(0);
+            if (!(value instanceof NumericValue)) {
+                throw new RuntimeExecutionError(`Invalid ${key}, expected a numeric value`);
+            }
+            return milsToMM(value);
+        };
+
+        const anchor = variables.get(anchorKey) ?? HorizontalAlign.Left;
+        if (!isHorizontalAlign(anchor)) {
+            throw new RuntimeExecutionError(
+                `Invalid ${anchorKey}, expected "left", "center" or "right"`);
+        }
+
+        const angleParam = variables.get(angleKey) ?? numeric(0);
+        if (!isRightAngle(angleParam)) {
+            throw new RuntimeExecutionError(
+                `Invalid ${angleKey}, expected a multiple of 90`);
+        }
+
+        // Use -90, 0, 90 or 180, so that drawLabels detects upside-down text
+        const turn = ((angleParam.toNumber() % 360) + 360) % 360;
+        const angle = numeric(turn === 270 ? -90 : turn);
+
+        return { offsetX: getOffset(offsetXKey), offsetY: getOffset(offsetYKey), anchor, angle };
     }
 
     calculateSize(): {

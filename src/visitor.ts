@@ -93,6 +93,7 @@ import { BusMainPinName, ColorScheme, ComponentTypes, Defaults, ValidSubtypes, D
     ValidPinSides,
     WireAutoDirection,
     defaultPinIdTextSize, RefdesAssignmentMode, RefdesModes, GeneratedNetPrefix} from './globals.js';
+import { isHorizontalAlign, isRightAngle } from './render/geometry.js';
 import { BlockTypes } from "./objects/BlockTypes.js";
 import { assertDefined, getOrThrow, getLinePositionAsString, unwrapValue } from "./utils.js";
 import { WarningCode, WarningStage } from "./objects/warnings.js";
@@ -715,6 +716,22 @@ export class ParserVisitor extends BaseVisitor {
                         case 'place':
                         case 'bom_exclude':
                             this.validateBoolean(value, ctx);
+                            break;
+                        case ParamKeys.RefdesOffsetX:
+                        case ParamKeys.RefdesOffsetY:
+                        case ParamKeys.MpnOffsetX:
+                        case ParamKeys.MpnOffsetY:
+                            this.validateNumeric(value, ctx);
+                            break;
+                        case ParamKeys.RefdesAnchor:
+                        case ParamKeys.MpnAnchor:
+                            this.validateType(value, ctx, isHorizontalAlign,
+                                `${subKeyName}, expected "left", "center" or "right"`);
+                            break;
+                        case ParamKeys.RefdesAngle:
+                        case ParamKeys.MpnAngle:
+                            this.validateType(value, ctx, isRightAngle,
+                                `${subKeyName}, expected a multiple of 90`);
                             break;
                         case 'text_object':
                         case 'table_object':

@@ -996,6 +996,182 @@ at res(10k)
             const placed = output.slice(output.indexOf('(lib_id '));
             expect(placed).toMatch(/\(property "Value" "10k"/);
         });
+
+        describe('label placement params of arrange components', () => {
+            // Body is 400 x 300 mils, so the labels start at (-200, -170) and (-200, 170)
+            const part = (extraParams = '', pinName = 'A') => `create component:
+    pins:
+        1: "${pinName}"
+        2: "B"
+    arrange:
+        left: 1, 2
+    params:
+        refdes_prefix: "U"
+${extraParams.split('\n').map(line => `        ${line}`).join('\n')}
+`;
+            const genericDef = `
+def ic(part_mpn, pin_name):
+    return create component:
+        pins:
+            1: pin_name
+            2: "B"
+        arrange:
+            left: 1, 2
+        params:
+            refdes_prefix: "U"
+            mpn: part_mpn
+`;
+            const milsToMM = (value: number) => value * 0.0254;
+
+            type Field = { name: string; value: string; x: number; y: number; angle: number; justify: string; hidden: boolean };
+            type Placed = { libId: string; x: number; y: number; fields: Field[] };
+
+            function parsePlaced(output: string): Placed[] {
+                return output.slice(output.indexOf('(lib_id ')).split('(lib_id ').slice(1).map(text => {
+                    const [, libId, x, y] = /^"([^"]*)"\)\s*\(at (\S+) (\S+)/.exec(text)!;
+                    const fields = text.split('(property ').slice(1).map(item => {
+                        const [, name, value, fieldX, fieldY, angle] =
+                            /^"([^"]*)" "([^"]*)"\s*\(at (\S+) (\S+) ([^)\s]+)/.exec(item)!;
+                        return {
+                            name, value, x: Number(fieldX), y: Number(fieldY), angle: Number(angle),
+                            justify: /\(justify ([^)]*)\)/.exec(item)?.[1] ?? '',
+                            hidden: item.includes('(hide yes)'),
+                        };
+                    });
+                    return { libId, x: Number(x), y: Number(y), fields };
+                });
+            }
+
+            function fieldsNamed(placed: Placed, name: string): Field[] {
+                return placed.fields.filter(field => field.name === name);
+            }
+
+            function libSymbolNames(output: string): string[] {
+                return Array.from(output.matchAll(/\n\s{4}\(symbol "([^"]+)"/g)).map(m => m[1]);
+            }
+
+            const allParams = [
+                'mpn: "ABC"',
+                'refdes_offsetx: 100', 'refdes_offsety: -50', 'refdes_anchor: "center"',
+                'refdes_angle: 180', 'mpn_angle: 0',
+                'mpn_offsetx: 400', 'mpn_offsety: 30', 'mpn_anchor: "right"',
+            ].join('\n');
+
+            test('are not exported as properties', async () => {
+                const output = await gen(`\nat ${part(allParams)}`);
+                expect(output).not.toMatch(/\(property "(refdes|mpn)_(offset[xy]|anchor|angle)"/i);
+            });
+
+            test('place a single visible MPN property and no MPN text', async () => {
+                const output = await gen(`\nat ${part(allParams)}`);
+                const [placed] = parsePlaced(output);
+
+                const mpn = fieldsNamed(placed, 'MPN');
+                expect(mpn).toHaveLength(1);
+                expect(mpn[0]).toMatchObject({ value: 'ABC', hidden: false, justify: 'right top' });
+                expect(mpn[0].x - placed.x).toBeCloseTo(milsToMM(-200 + 400), 3);
+                expect(mpn[0].y - placed.y).toBeCloseTo(milsToMM(170 + 30), 3);
+
+                const [reference] = fieldsNamed(placed, 'Reference');
+                expect(reference).toMatchObject({ hidden: false, justify: 'top' });
+                expect(reference.x - placed.x).toBeCloseTo(milsToMM(-200 + 100), 3);
+                expect(reference.y - placed.y).toBeCloseTo(milsToMM(-170 - 50), 3);
+
+                expect(output).not.toContain('(text "ABC"');
+            });
+
+            test.each([
+                ['angle:180'], ['flip:"x"'], ['flip:"y"'],
+            ])('keep the untransformed justification with %s', async (orientation) => {
+                const output = await gen(`
+U1 = ${part('mpn: "ABC"')}
+at U1 ${orientation}
+`);
+                const [placed] = parsePlaced(output);
+                expect(fieldsNamed(placed, 'Reference').map(f => f.justify)).toEqual(['left bottom']);
+                expect(fieldsNamed(placed, 'MPN').map(f => f.justify)).toEqual(['left top']);
+            });
+
+            // KiCad fields are only horizontal or vertical, so the justification covers the rest
+            test.each([
+                [0, 0, 'left bottom', 'left top'],
+                [90, 90, 'right top', 'right bottom'],
+                [180, 0, 'right top', 'right bottom'],
+                [270, 90, 'left bottom', 'left top'],
+                [-90, 90, 'left bottom', 'left top'],
+            ])('label angle %d gives field angle %d', async (angle, fieldAngle, refdes, mpn) => {
+                const params = `mpn: "ABC"\nrefdes_angle: ${angle}\nmpn_angle: ${angle}`;
+                for (const orientation of ['', 'angle:90', 'flip:"x"']) {
+                    const output = await gen(`
+U1 = ${part(params)}
+at U1 ${orientation}
+`);
+                    const [placed] = parsePlaced(output);
+                    expect(fieldsNamed(placed, 'Reference')).toMatchObject([{ angle: fieldAngle, justify: refdes }]);
+                    expect(fieldsNamed(placed, 'MPN')).toMatchObject([{ angle: fieldAngle, justify: mpn }]);
+                }
+            });
+
+            test('differ per instance while the lib_symbol is shared', async () => {
+                const output = await gen(`${genericDef}
+at ic("ABC", "A")
+..mpn_offsetx = 50
+
+at ic("ABC", "A")
+..mpn_offsetx = 200
+`);
+                expect(libSymbolNames(output)).toHaveLength(1);
+
+                const placed = parsePlaced(output);
+                expect(placed).toHaveLength(2);
+                expect(placed[0].libId).toBe(placed[1].libId);
+
+                const offsets = placed.map(item => fieldsNamed(item, 'MPN')[0].x - item.x)
+                    .sort((a, b) => a - b);
+                expect(offsets[0]).toBeCloseTo(milsToMM(-200 + 50), 3);
+                expect(offsets[1]).toBeCloseTo(milsToMM(-200 + 200), 3);
+            });
+
+            test('different MPNs of one def keep separate lib_symbols', async () => {
+                const output = await gen(`${genericDef}
+at ic("ABC", "A")
+
+at ic("XYZ", "C")
+`);
+                expect(new Set(libSymbolNames(output)).size).toBe(2);
+                const [first, second] = parsePlaced(output);
+                expect(first.libId).not.toBe(second.libId);
+            });
+
+            test('empty mpn emits no MPN property', async () => {
+                const output = await gen(`\nat ${part('mpn: ""')}`);
+                expect(output).not.toContain('(property "MPN"');
+            });
+
+            test.each([
+                ['MPN: "UPPER"\nmpn: "lower"', 'UPPER'],
+                ['MPN: ""\nmpn: "lower"', 'lower'],
+            ])('MPN and mpn emit one property (%j)', async (params, expected) => {
+                const [placed] = parsePlaced(await gen(`\nat ${part(params)}`));
+                expect(fieldsNamed(placed, 'MPN')).toMatchObject([{ value: expected, hidden: false }]);
+            });
+
+            test('invalid angle assigned after creation is rejected', async () => {
+                await expect(gen(`${genericDef}
+U1 = ic("ABC", "A")
+U1.refdes_angle = 45
+at U1
+`)).rejects.toThrow('Invalid refdes_angle');
+            });
+
+            test('invalid anchor assigned after creation is rejected', async () => {
+                await expect(gen(`${genericDef}
+U1 = ic("ABC", "A")
+U1.refdes_anchor = "middle"
+at U1
+`)).rejects.toThrow('Invalid refdes_anchor');
+            });
+        });
     });
 
     describe('custom symbol pin names', () => {

@@ -45,7 +45,24 @@ export enum ParamKeys {
     FollowWireOrientation = 'follow_wire_orientation',
     SkipDefaultPin = 'skip_default_pin',
     RefdesPrefix = 'refdes_prefix',
+
+    RefdesOffsetX = 'refdes_offsetx',
+    RefdesOffsetY = 'refdes_offsety',
+    RefdesAnchor = 'refdes_anchor',
+    RefdesAngle = 'refdes_angle',
+    MpnOffsetX = 'mpn_offsetx',
+    MpnOffsetY = 'mpn_offsety',
+    MpnAnchor = 'mpn_anchor',
+    MpnAngle = 'mpn_angle',
 }
+
+/** Params that only place the refdes and MPN labels within a symbol */
+export const LabelPlacementParams: string[] = [
+    ParamKeys.RefdesOffsetX, ParamKeys.RefdesOffsetY, ParamKeys.RefdesAnchor,
+    ParamKeys.RefdesAngle,
+    ParamKeys.MpnOffsetX, ParamKeys.MpnOffsetY, ParamKeys.MpnAnchor,
+    ParamKeys.MpnAngle,
+];
 
 export enum LayoutDirection {
     RIGHT = "RIGHT",     // A --> B
