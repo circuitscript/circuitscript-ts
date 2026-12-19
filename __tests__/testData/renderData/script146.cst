@@ -1,0 +1,42 @@
+from "std" import *
+
+sheet:
+    tmp2 = create component:
+        pins: 3
+        arrange:
+            left:1,2,3
+
+    tmp3 = create component:
+        pins: 3
+        arrange:
+            left:1,2,3
+
+    bus1 = create bus:
+        name: "tmp"
+        pins: "A", "B", "C"
+
+    at bus1 pin "A"
+    wire right 100 to tmp2 pin 1
+
+    at bus1 pin "B"
+    wire auto to tmp2 pin 2
+
+    at bus1 pin "C"
+    wire auto to tmp2 pin 3
+
+    at label("hello")
+    wire right 400
+    to bus1
+
+    bus2 = create bus:
+        name: "tmp"
+        pins: "A", "B", "C"
+
+    at label("hello")
+    wire right 400
+    to bus2
+
+    at bus2:
+        "A": wire right 300 to tmp3 pin 1
+        "B": wire auto to tmp3 pin 2
+        "C": wire auto to tmp3 pin 3

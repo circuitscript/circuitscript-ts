@@ -6,7 +6,7 @@
  */
 import path from "path";
 
-import { ComponentTypes, ParamKeys } from '../../globals.js';
+import { ComponentTypes, LabelPlacementParams, ParamKeys } from '../../globals.js';
 import type { ComponentMeta, ComponentPinMeta, FrameMeta } from '../generateOutputMetadata.js';
 
 /* Compact encoding of the component metadata embedded in the .html output.
@@ -40,8 +40,7 @@ const defaultNetPinValue = '1';
 const paramDropRules = new Map<string, (value: string, refDes: string | null) => boolean>([
     // bus entries have a refdes param but no refDes, so those are kept
     ['refdes', (value, refDes) => value === refDes],
-    ['refdes_offsetx', () => true],
-    ['refdes_offsety', () => true],
+    ...LabelPlacementParams.map((key): [string, () => boolean] => [key, () => true]),
     ['erc_net_bridge', () => true],
     // place=false marks an unplaced part, so it is kept
     ['place', value => value === 'true'],

@@ -185,6 +185,8 @@ describe('Render tests', () => {
         ['script138.cst', 'bare graphic with subtype no_connect, reused twice'],
         ['script139.cst', 'bare graphic with subtype text'],
         ['script145.cst', 'text() anchor parameter, left and right'],
+        ['script146.cst', 'multiple instances of same bus net drawn is drawn correctly'],
+        ['script147.cst', 'SymbolCustom refdes and mpn label placement params'],
 
         ['script131.cst', 'place_default frame param: unplaced parts, nets and ground still drawn']
 
@@ -628,6 +630,25 @@ wire left 100
 `;
         const message = await runScriptExpectError(script);
         expect(message).toMatch(pattern);
+    });
+
+    test.each([
+        ['refdes_anchor', '"middle"', 'Invalid refdes_anchor'],
+        ['mpn_anchor', '"middle"', 'Invalid mpn_anchor'],
+        ['mpn_offsetx', '"abc"', 'Invalid numeric value'],
+        ['refdes_offsety', '"abc"', 'Invalid numeric value'],
+        ['refdes_angle', '45', 'Invalid refdes_angle'],
+        ['mpn_angle', '"abc"', 'Invalid mpn_angle'],
+    ])('label placement param %s: %s is rejected at creation', async (key, value, expected) => {
+        const message = await runScriptExpectError(`
+at create component:
+    pins: 2
+    arrange:
+        left: 1, 2
+    params:
+        ${key}: ${value}
+`);
+        expect(message).toContain(expected);
     });
 
     test('place_default marks only non-net parts as unplaced', async () => {

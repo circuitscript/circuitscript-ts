@@ -1,0 +1,110 @@
+# SymbolCustom refdes and mpn label placement params
+
+from "std" import *
+
+def ic(part):
+    return create component:
+        pins: 4
+        arrange:
+            left: 1, 2
+            right: 3, 4
+        params:
+            refdes_prefix: "U"
+            mpn: part
+
+def ic_placed(part):
+    return create component:
+        pins: 4
+        arrange:
+            left: 1, 2
+            right: 3, 4
+        params:
+            refdes_prefix: "U"
+            mpn: part
+            refdes_offsetx: 100
+            refdes_offsety: -50
+            refdes_anchor: "center"
+            mpn_offsetx: 400
+            mpn_offsety: 30
+            mpn_anchor: "right"
+
+frame:
+    ..title = "Default placement"
+    at ic("BASE")
+
+frame:
+    ..title = "Offsets only"
+    at ic("OFFSET")
+    ..refdes_offsetx = 150
+    ..refdes_offsety = -40
+    ..mpn_offsetx = -60
+    ..mpn_offsety = 50
+
+frame:
+    ..title = "Center anchor at body center"
+    at ic("CENTER")
+    ..refdes_offsetx = 200
+    ..refdes_anchor = "center"
+    ..mpn_offsetx = 200
+    ..mpn_anchor = "center"
+
+frame:
+    ..title = "Right anchor, no offset"
+    at ic("RIGHT")
+    ..refdes_anchor = "right"
+    ..mpn_anchor = "right"
+
+frame:
+    ..title = "Set in params"
+    at ic_placed("PARAMS")
+
+frame:
+    ..title = "Set after creation"
+    part = ic("AFTER")
+    part.mpn_offsetx = 50
+    part.refdes_offsety = -25
+    at part
+
+frame:
+    ..title = "angle 90"
+    at ic_placed("ANGLE90")
+    ..angle = 90
+
+frame:
+    ..title = "angle 180"
+    at ic_placed("ANGLE180")
+    ..angle = 180
+
+frame:
+    ..title = "flip x"
+    at ic_placed("FLIPX") flip:"x"
+
+frame:
+    ..title = "flip y"
+    at ic_placed("FLIPY") flip:"y"
+
+frame:
+    ..title = "Label angle 90 and 270"
+    at ic("LABEL90")
+    ..refdes_angle = 270
+    ..mpn_angle = 90
+
+frame:
+    ..title = "Label angle 180"
+    at ic("LABEL180")
+    ..refdes_angle = 180
+    ..mpn_angle = -180
+
+frame:
+    ..title = "Label angle 90, component angle 90"
+    part_90 = ic("BOTH90")
+    part_90.refdes_angle = 270
+    part_90.mpn_angle = 90
+    at part_90 angle:90
+
+frame:
+    ..title = "Label angle 90, flip x"
+    part_flip = ic("FLIPX90")
+    part_flip.refdes_angle = 270
+    part_flip.mpn_angle = 90
+    at part_flip flip:"x"

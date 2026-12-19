@@ -7,14 +7,14 @@
 
 import { createHash } from 'crypto';
 import { Geometry, GeometryProp, Feature, Textbox, HorizontalAlign, VerticalAlign } from './geometry.js';
-import { SymbolDrawing, PinRenderInfo, SymbolCustom } from './draw_symbols.js';
-import { SheetFrame, RenderComponent } from './layout.js';
+import { SymbolDrawing, PinRenderInfo, SimplePoint, SymbolCustom, MpnLabelKeys } from './draw_symbols.js';
+import { SheetFrame, RenderComponent, MergedWire } from './layout.js';
 import { ParserVisitor } from '../visitor.js';
 import { Id, RawAtom, raw, printTree } from './s_expressions.js';
 import { FrameParamKeys } from '../objects/Frame.js';
 import { ClassComponent } from '../objects/ClassComponent.js';
 import Flatten from '@flatten-js/core';
-import { ComponentTypes, NoNetText } from '../globals.js';
+import { ComponentTypes, LabelPlacementParams, NoNetText } from '../globals.js';
 import { PinId } from '../objects/PinDefinition.js';
 import { PinTypes } from '../objects/PinTypes.js';
 import { Net } from '../objects/Net.js';
@@ -34,7 +34,7 @@ const KicadExcludedParams = new Set([
     'erc_net_bridge', 'copy', 'priority',
     'net', 'net_name', 'net_type',
     'angle', 'flip', 'flipx', 'flipy',
-    'refdes_offsetx', 'refdes_offsety',
+    ...LabelPlacementParams,
 ]);
 
 function kicadPropertyName(key: string): string {
@@ -338,13 +338,16 @@ export class KiCadSchGenerator {
         const busLabels: N[] = [];
         const busWires: N[] = [];
         for (const rc of busComponents) {
-            const target = this.findBusLabelPosition(visitor, rc, labelComponents);
+            const target = this.findBusLabelPosition(
+                visitor, rc, labelComponents, sheetFrame.mergedWires);
             for (const { label, wire } of this.buildBusPinLabels(rc, pinNetMap, target)) {
+                // The wire is kept even if its label is a duplicate, otherwise
+                // the pin would be left unconnected.
+                busWires.push(wire);
                 const key = this.labelKey(label);
                 if (seenLabels.has(key)) continue;
                 seenLabels.add(key);
                 busLabels.push(label);
-                busWires.push(wire);
             }
         }
 
@@ -445,6 +448,11 @@ export class KiCadSchGenerator {
                 )
             );
 
+            componentInBom = false;
+            componentOnBoard = false;
+        }
+
+        if (this.isGraphic(rc)) {
             componentInBom = false;
             componentOnBoard = false;
         }
@@ -616,15 +624,26 @@ export class KiCadSchGenerator {
         });
     }
 
-    /** Labels that map to KiCad fields (properties); all others become text objects. */
-    private isFieldLabel(name: string | undefined): boolean {
-        return name === 'refdes' || name === 'value';
+    /** KiCad field name of a label, or null if it is emitted as a text object. */
+    private fieldNameOf(rc: RenderComponent, labelName: string | undefined): string | null {
+        if (labelName === 'refdes') return 'Reference';
+        if (labelName === 'value') return 'Value';
+        if (labelName && rc.symbol instanceof SymbolCustom && MpnLabelKeys.includes(labelName)) {
+            return kicadPropertyName(labelName);
+        }
+        return null;
+    }
+
+    /** Field text of a param value with {name} templates expanded, or null if it has none. */
+    private paramFieldText(rc: RenderComponent, value: unknown): string | null {
+        return formatParamValue(typeof value === 'string'
+            ? resolveValuesInTemplate(rc.component, value) : value);
     }
 
     /** Non-field labels (canonical transform) that are emitted as symbol text objects. */
     private textLabelsOf(rc: RenderComponent): ReturnType<KiCadSchGenerator['transformedProperties']> {
         return this.transformedProperties(rc, true)
-            .filter(l => !this.isFieldLabel(l.name));
+            .filter(l => this.fieldNameOf(rc, l.name) === null);
     }
 
     /**
@@ -671,14 +690,53 @@ export class KiCadSchGenerator {
         return this.buildProperties(rc, true, false, true);
     }
 
+    /**
+     * Justification and angle of a field, from its canonical label. KiCad fields
+     * are only horizontal (0) or vertical (90), so text that reads downwards (270)
+     * is turned around and both justifications swap to keep it in the same area.
+     * Upside-down text (180) already has them swapped by transformedProperties.
+     */
+    private fieldLayoutOf({ anchor, vanchor, kicadAngle }:
+        { anchor: HorizontalAlign, vanchor: VerticalAlign, kicadAngle: number }):
+        { anchor: HorizontalAlign, vanchor: VerticalAlign, angle: number } {
+
+        const angle = kicadAngle % 180;
+        if (kicadAngle !== 270) return { anchor, vanchor, angle };
+
+        return {
+            anchor: anchor === HorizontalAlign.Left ? HorizontalAlign.Right
+                : anchor === HorizontalAlign.Right ? HorizontalAlign.Left : anchor,
+            vanchor: vanchor === VerticalAlign.Top ? VerticalAlign.Bottom
+                : vanchor === VerticalAlign.Bottom ? VerticalAlign.Top : vanchor,
+            angle,
+        };
+    }
+
     private buildProperties(rc: RenderComponent, useComponentOrigin: boolean, canonical = false, ignoreLabelAngle=false): N[] {
         const offsetX = useComponentOrigin ? rc.x.toNumber() : 0;
         const offsetY = useComponentOrigin ? rc.y.toNumber() : 0;
 
+        // KiCad orients fields with the symbol, so store justification and angle untransformed
+        const fieldLayouts = rc.symbol instanceof SymbolCustom
+            ? this.transformedProperties(rc, true).map(label => this.fieldLayoutOf(label)) : null;
+        const seenMpnFields = new Set<string>();
+
         return this.transformedProperties(rc, canonical)
-            .filter(l => this.isFieldLabel(l.name))
-            .map(({ name, text, x, y, kicadAngle, fontSizeMM, anchor, vanchor }) => {
-                const propName = name === 'refdes' ? 'Reference' : 'Value';
+            .flatMap(label => {
+                const propName = this.fieldNameOf(rc, label.name);
+                if (propName === null) return [];
+                if (!MpnLabelKeys.includes(label.name)) return [{ ...label, propName }];
+
+                // Same text as the hidden field; MPN and mpn share one field name
+                const text = this.paramFieldText(rc, label.text);
+                if (!text || seenMpnFields.has(propName)) return [];
+                seenMpnFields.add(propName);
+                return [{ ...label, propName, text }];
+            })
+            .map(label => {
+                const { propName, text, x, y, kicadAngle, fontSizeMM } = label;
+                const { anchor, vanchor, angle } = fieldLayouts?.[label.index]
+                    ?? { ...label, angle: ignoreLabelAngle ? 0 : kicadAngle };
 
                 // Map CircuitScript anchor/vanchor to KiCad justify terms.
                 const justifyH = anchor === HorizontalAlign.Left ? 'left'
@@ -696,11 +754,9 @@ export class KiCadSchGenerator {
                     effectsChildren.push(n('justify', ...justifyParts.map(p => raw(p))));
                 }
 
-                const useAngle = ignoreLabelAngle ? 0: kicadAngle;
-
                 // Schematic space = CircuitScript Y-down; add placement origin, no Y negation
                 return n('property', propName, text,
-                    n('at', raw(mm(offsetX + x)), raw(mm(offsetY + y)), raw(useAngle)),
+                    n('at', raw(mm(offsetX + x)), raw(mm(offsetY + y)), raw(angle)),
                     n('effects', ...effectsChildren)
                 );
             });
@@ -877,13 +933,21 @@ export class KiCadSchGenerator {
         }
 
         const excludeFromBom = params.has('bom_exclude') && params.get('bom_exclude') === true;
+        const isGraphic = this.isGraphic(rc);
 
-        if (params.has('net_name')) {
-            // Power component: manually add Reference since there is no refdes label.
+        const isNet = params.has('net_name');
+        const labelProps = this.buildPlacementProperties(rc);
+        const hasReferenceLabel = labelProps.some(prop =>
+            prop[1] === 'Reference' && prop[2] !== '');
+        const hideReference = isNet || isGraphic || !hasReferenceLabel;
+
+        if (hideReference) {
+            // Without this property KiCad draws the instance reference.
             children.push(
-                n('property', 'Reference', this.getPowerComponentRef(rc),
-                    n('at', raw(0), raw(0), raw(0)),
-                    n('effects', n('font', n('size', raw(1.27), raw(1.27))), n('hide', raw('yes')))
+                n('property', 'Reference',
+                    isNet ? this.getPowerComponentRef(rc) : String(refdes),
+                    n('at', raw(isNet ? 0 : mm(x)), raw(isNet ? 0 : mm(y)), raw(0)),
+                    n('effects', n('font', n('size', raw(1.27), raw(1.27))), this.hideAttrNode())
                 )
             );
         }
@@ -899,16 +963,15 @@ export class KiCadSchGenerator {
         }
 
         // Add properties (Reference / Value) as visible labels in kicad.
-        children.push(...this.buildPlacementProperties(rc));
+        children.push(...labelProps.filter(prop =>
+            !(hideReference && prop[1] === 'Reference')));
 
         // Remaining parameters as hidden custom fields
         const emittedNames = new Set<string>(['Reference']);
         if (params.has('footprint')) emittedNames.add('Footprint');
 
-        // Check if value was already previously added.
-        if (children.find(item => item[1] === 'Value') !== undefined) {
-            emittedNames.add('Value');
-        }
+        // Fields already emitted from labels.
+        labelProps.forEach(prop => emittedNames.add(prop[1]));
 
         for (const [key, val] of params) {
             if (key.length === 0 || KicadExcludedParams.has(key)) continue;
@@ -916,8 +979,7 @@ export class KiCadSchGenerator {
             const name = kicadPropertyName(key);
             if (emittedNames.has(name)) continue;
 
-            const expanded = typeof val === 'string' ? resolveValuesInTemplate(rc.component, val) : val;
-            const text = formatParamValue(expanded);
+            const text = this.paramFieldText(rc, val);
             if (text === null || text === '') continue;
             emittedNames.add(name);
             children.push(
@@ -992,8 +1054,8 @@ export class KiCadSchGenerator {
             n('at', raw(mm(x)), raw(mm(y)), raw(usePlacementAngle)),
             ...mirrorNodes,
             n('unit', raw(1)),
-            n('in_bom', raw(excludeFromBom ? 'no' : 'yes')),
-            n('on_board', raw('yes')),
+            n('in_bom', raw(excludeFromBom || isGraphic ? 'no' : 'yes')),
+            n('on_board', raw(isGraphic ? 'no' : 'yes')),
             n('dnp', raw(setNotPlaced ? 'yes' : 'no')),
             ...children
         );
@@ -1061,6 +1123,10 @@ export class KiCadSchGenerator {
 
     private isTableObject(rc: RenderComponent): boolean {
         return rc.component.isTableObject;
+    }
+
+    private isGraphic(rc: RenderComponent): boolean {
+        return rc.component.typeProp === ComponentTypes.graphic;
     }
 
     /**
@@ -1198,26 +1264,55 @@ export class KiCadSchGenerator {
     }
 
     /**
-     * Position of the net label (the "bus label") on the same net as the
-     * bus's __BUS pin, or null if there is none.
+     * Position of the net label (the "bus label") wired to the bus's __BUS
+     * pin, or null if there is none. Several buses can share a net through
+     * separate labels of the same name, so the drawn wires are followed
+     * instead of matching on the net alone.
      */
     private findBusLabelPosition(
         visitor: ParserVisitor,
         bus: RenderComponent,
-        labelComponents: RenderComponent[]
+        labelComponents: RenderComponent[],
+        mergedWires: MergedWire[]
     ): { x: number; y: number } | null {
         const entries = [...visitor.getScope().netMap.getNets()];
         const busNets = new Set<string>();
+        const reached: SimplePoint[] = [];
         for (const [component, pinId, net] of entries) {
             if (component === bus.component &&
                 component.pins.get(pinId)?.pinType === PinTypes.Bus) {
                 busNets.add(net.toString());
+                const pos = bus.symbol.pinPosition(pinId);
+                reached.push([
+                    bus.x.toNumber() + pos.x.toNumber(),
+                    bus.y.toNumber() + pos.y.toNumber(),
+                ]);
             }
         }
-        for (const [component, , net] of entries) {
-            if (!component.isNetLabel || !busNets.has(net.toString())) continue;
-            const label = labelComponents.find(rc => rc.component === component);
-            if (label) return { x: label.x.toNumber(), y: label.y.toNumber() };
+
+        const samePoint = (a: SimplePoint, b: SimplePoint): boolean =>
+            Math.abs(a[0] - b[0]) < 1e-4 && Math.abs(a[1] - b[1]) < 1e-4;
+
+        const labels = labelComponents
+            .filter(rc => entries.some(([component, , net]) =>
+                component === rc.component && busNets.has(net.toString())))
+            .map((rc): SimplePoint => [rc.x.toNumber(), rc.y.toNumber()]);
+
+        // Merged segments only meet at their endpoints.
+        let segments = mergedWires
+            .filter(wire => busNets.has(wire.net?.net.toString()))
+            .flatMap(wire => wire.segments);
+
+        // Walk outwards from the bus pin; `reached` grows during the loop.
+        for (const point of reached) {
+            const label = labels.find(pt => samePoint(pt, point));
+            if (label) return { x: label[0], y: label[1] };
+
+            segments = segments.filter(segment => {
+                if (!segment.some(pt => samePoint(pt, point))) return true;
+                reached.push(...segment);
+                return false;
+            });
         }
         return null;
     }
@@ -1291,12 +1386,13 @@ export class KiCadSchGenerator {
 
     /**
      * Names of nets that contain at least one pin on a real component:
-     * not a bus, net label, or internal path object, and not a bus pin.
+     * not a bus, graphic, net label, or internal path object, and not a bus pin.
      */
     private buildSignalNetNames(visitor: ParserVisitor): Set<string> {
         const names = new Set<string>();
         for (const [component, pinId, net] of visitor.getScope().netMap.getNets()) {
             if (component.typeProp === ComponentTypes.bus ||
+                component.typeProp === ComponentTypes.graphic ||
                 component.isNetLabel ||
                 component._isInternalPathObject) continue;
             if (component.pins.get(pinId)?.pinType === PinTypes.Bus) continue;
@@ -1463,7 +1559,10 @@ export class KiCadSchGenerator {
             const baseName = needsPinSuffix
                 ? `${definitionName}-${numPins}_sym`
                 : `${definitionName}_sym`;
-            const textSignature = this.textLabelsOf(rc).map(l => l.text).join('\u0001');
+            // Includes the MPN, often the only text that differs between parts of a generic def
+            const textSignature = this.transformedProperties(rc, true)
+                .filter(l => l.name !== 'refdes' && l.name !== 'value')
+                .map(l => l.text).join('\u0001');
             const hashSuffix = textSignature.length > 0
                 ? `_${createHash('sha256').update(textSignature).digest('hex').slice(0, 8)}`
                 : '';

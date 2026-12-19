@@ -744,6 +744,170 @@ at nmos()
         });
     });
 
+    describe('hidden Reference field', () => {
+        async function gen(script: string, version: KiCadVersion) {
+            const { hasError, visitor } = await runScript(script);
+            expect(hasError).toBe(false);
+            visitor.applySheetFrameComponent();
+            const { sequence, nets } = visitor.getGraph();
+            const documentVariable = visitor.getScope()
+                .variables.get(GlobalDocumentName)! as unknown as DocumentVariable;
+            const styles = getStylesFromDocument(documentVariable);
+            const logger = new Logger();
+            const graphEngine = new NetGraph(logger);
+            graphEngine.setStyles(styles);
+            const { graph, containerFrames } = graphEngine.generateLayoutGraph(sequence, nets);
+            const sheetFrames = await new LayoutEngine(logger).runLayout(graph, containerFrames, nets);
+            return new KiCadSchGenerator(version, '0.0.0')
+                .generate(visitor, sheetFrames, 'hiddenref')[0].output;
+        }
+
+        // Whole Reference nodes, found by matching parentheses.
+        function referenceNodes(output: string): string[] {
+            return Array.from(output.matchAll(/\(property "Reference"/g))
+                .map(m => {
+                    let depth = 0;
+                    for (let i = m.index!; i < output.length; i++) {
+                        if (output[i] === '(') depth++;
+                        else if (output[i] === ')' && --depth === 0) return output.slice(m.index!, i + 1);
+                    }
+                    return '';
+                });
+        }
+
+        function flags(text: string) {
+            return {
+                inBom: /\(in_bom (yes|no)\)/.exec(text)?.[1],
+                onBoard: /\(on_board (yes|no)\)/.exec(text)?.[1],
+            };
+        }
+
+        // lib_symbols comes first and also has Reference and in_bom nodes.
+        function parse(output: string) {
+            const start = output.indexOf('(lib_id ');
+            expect(start).toBeGreaterThan(-1);
+
+            const placed = output.slice(start).split('(lib_id ').slice(1).map(text => {
+                const references = referenceNodes(text);
+                expect(references).toHaveLength(1);
+                return {
+                    ...flags(text),
+                    reference: /^\(property "Reference" "([^"]*)"/.exec(references[0])?.[1],
+                    hidden: references[0].includes('(hide yes)'),
+                    instanceReference: /\(reference "([^"]*)"\)/.exec(text)?.[1],
+                };
+            });
+            return { lib: flags(output.slice(0, start)), placed };
+        }
+
+        describe.each([KiCadVersion.V9, KiCadVersion.V10])('V%s', (version) => {
+            test('marker_point() is hidden and excluded from BOM and board', async () => {
+                const { lib, placed } = parse(await gen(`from "std" import *
+
+at marker_point()
+`, version));
+                expect(lib).toEqual({ inBom: 'no', onBoard: 'no' });
+                expect(placed).toHaveLength(1);
+                expect(placed[0]).toMatchObject({ hidden: true, inBom: 'no', onBoard: 'no' });
+                expect(placed[0].reference).toBeTruthy();
+                expect(placed[0].reference).toBe(placed[0].instanceReference);
+            });
+
+            test('graphic with a refdes label has a single hidden Reference', async () => {
+                const { placed } = parse(await gen(`from "std" import *
+
+def labelled_graphic():
+    return create component:
+        pins: 1
+        type: "graphic"
+        display: create graphic(params):
+            hpin: 1, 0, 0, 100
+            label: params.refdes, 0, 0, name="refdes", font_size=50
+        params:
+            refdes: "X"
+
+at labelled_graphic()
+`, version));
+                expect(placed).toHaveLength(1);
+                expect(placed[0]).toMatchObject({ hidden: true, inBom: 'no', onBoard: 'no' });
+                expect(placed[0].reference).toBeTruthy();
+                expect(placed[0].reference).not.toBe('X');
+                expect(placed[0].reference).toBe(placed[0].instanceReference);
+            });
+
+            test('empty refdes label hides the Reference of a part', async () => {
+                const { placed } = parse(await gen(`from "std" import *
+
+at res(10k)
+..refdes = ""
+`, version));
+                expect(placed).toEqual([{
+                    reference: 'R1', instanceReference: 'R1',
+                    hidden: true, inBom: 'yes', onBoard: 'yes',
+                }]);
+            });
+
+            test('display without a refdes label hides the Reference of a part', async () => {
+                const { placed } = parse(await gen(`from "std" import *
+
+def unlabelled():
+    return create component:
+        pins: 1
+        display: create graphic:
+            hpin: 1, -100, 0, 100
+            rect: 50, 0, 100, 100
+
+at unlabelled()
+`, version));
+                expect(placed).toEqual([{
+                    reference: 'J1', instanceReference: 'J1',
+                    hidden: true, inBom: 'yes', onBoard: 'yes',
+                }]);
+            });
+
+            test('part with a refdes label keeps a visible Reference', async () => {
+                const { placed } = parse(await gen(`from "std" import *
+
+at res(10k)
+`, version));
+                expect(placed).toEqual([{
+                    reference: 'R1', instanceReference: 'R1',
+                    hidden: false, inBom: 'yes', onBoard: 'yes',
+                }]);
+            });
+
+            test('net symbol keeps its hidden #PWR Reference', async () => {
+                const { placed } = parse(await gen(`from "std" import *
+
+at net("5V")
+`, version));
+                expect(placed).toEqual([{
+                    reference: '#PWR01', instanceReference: '#PWR01',
+                    hidden: true, inBom: 'yes', onBoard: 'yes',
+                }]);
+            });
+
+            test('arrow_point() is a graphic and takes no refdes number', async () => {
+                const { placed } = parse(await gen(`from "std" import *
+
+at arrow_point()
+at create component:
+    type: "conn"
+    pins: 2
+`, version));
+                expect(placed).toHaveLength(2);
+                const arrow = placed.find(p => p.instanceReference?.startsWith('arrow_point-'));
+                const connector = placed.find(p => p !== arrow);
+                expect(arrow).toMatchObject({ hidden: true, inBom: 'no', onBoard: 'no' });
+                expect(arrow!.reference).toBe(arrow!.instanceReference);
+                expect(connector).toEqual({
+                    reference: 'J1', instanceReference: 'J1',
+                    hidden: false, inBom: 'yes', onBoard: 'yes',
+                });
+            });
+        });
+    });
+
     describe('component parameters as properties', () => {
         async function gen(script: string) {
             const { hasError, visitor } = await runScript(script);
@@ -826,6 +990,182 @@ at res(10k)
             const output = await gen('from "std" import *\n\nat res(10k)\n');
             const placed = output.slice(output.indexOf('(lib_id '));
             expect(placed).toMatch(/\(property "Value" "10k"/);
+        });
+
+        describe('label placement params of arrange components', () => {
+            // Body is 400 x 300 mils, so the labels start at (-200, -170) and (-200, 170)
+            const part = (extraParams = '', pinName = 'A') => `create component:
+    pins:
+        1: "${pinName}"
+        2: "B"
+    arrange:
+        left: 1, 2
+    params:
+        refdes_prefix: "U"
+${extraParams.split('\n').map(line => `        ${line}`).join('\n')}
+`;
+            const genericDef = `
+def ic(part_mpn, pin_name):
+    return create component:
+        pins:
+            1: pin_name
+            2: "B"
+        arrange:
+            left: 1, 2
+        params:
+            refdes_prefix: "U"
+            mpn: part_mpn
+`;
+            const milsToMM = (value: number) => value * 0.0254;
+
+            type Field = { name: string; value: string; x: number; y: number; angle: number; justify: string; hidden: boolean };
+            type Placed = { libId: string; x: number; y: number; fields: Field[] };
+
+            function parsePlaced(output: string): Placed[] {
+                return output.slice(output.indexOf('(lib_id ')).split('(lib_id ').slice(1).map(text => {
+                    const [, libId, x, y] = /^"([^"]*)"\)\s*\(at (\S+) (\S+)/.exec(text)!;
+                    const fields = text.split('(property ').slice(1).map(item => {
+                        const [, name, value, fieldX, fieldY, angle] =
+                            /^"([^"]*)" "([^"]*)"\s*\(at (\S+) (\S+) ([^)\s]+)/.exec(item)!;
+                        return {
+                            name, value, x: Number(fieldX), y: Number(fieldY), angle: Number(angle),
+                            justify: /\(justify ([^)]*)\)/.exec(item)?.[1] ?? '',
+                            hidden: item.includes('(hide yes)'),
+                        };
+                    });
+                    return { libId, x: Number(x), y: Number(y), fields };
+                });
+            }
+
+            function fieldsNamed(placed: Placed, name: string): Field[] {
+                return placed.fields.filter(field => field.name === name);
+            }
+
+            function libSymbolNames(output: string): string[] {
+                return Array.from(output.matchAll(/\n\s{4}\(symbol "([^"]+)"/g)).map(m => m[1]);
+            }
+
+            const allParams = [
+                'mpn: "ABC"',
+                'refdes_offsetx: 100', 'refdes_offsety: -50', 'refdes_anchor: "center"',
+                'refdes_angle: 180', 'mpn_angle: 0',
+                'mpn_offsetx: 400', 'mpn_offsety: 30', 'mpn_anchor: "right"',
+            ].join('\n');
+
+            test('are not exported as properties', async () => {
+                const output = await gen(`\nat ${part(allParams)}`);
+                expect(output).not.toMatch(/\(property "(refdes|mpn)_(offset[xy]|anchor|angle)"/i);
+            });
+
+            test('place a single visible MPN property and no MPN text', async () => {
+                const output = await gen(`\nat ${part(allParams)}`);
+                const [placed] = parsePlaced(output);
+
+                const mpn = fieldsNamed(placed, 'MPN');
+                expect(mpn).toHaveLength(1);
+                expect(mpn[0]).toMatchObject({ value: 'ABC', hidden: false, justify: 'right top' });
+                expect(mpn[0].x - placed.x).toBeCloseTo(milsToMM(-200 + 400), 3);
+                expect(mpn[0].y - placed.y).toBeCloseTo(milsToMM(170 + 30), 3);
+
+                const [reference] = fieldsNamed(placed, 'Reference');
+                expect(reference).toMatchObject({ hidden: false, justify: 'top' });
+                expect(reference.x - placed.x).toBeCloseTo(milsToMM(-200 + 100), 3);
+                expect(reference.y - placed.y).toBeCloseTo(milsToMM(-170 - 50), 3);
+
+                expect(output).not.toContain('(text "ABC"');
+            });
+
+            test.each([
+                ['angle:180'], ['flip:"x"'], ['flip:"y"'],
+            ])('keep the untransformed justification with %s', async (orientation) => {
+                const output = await gen(`
+U1 = ${part('mpn: "ABC"')}
+at U1 ${orientation}
+`);
+                const [placed] = parsePlaced(output);
+                expect(fieldsNamed(placed, 'Reference').map(f => f.justify)).toEqual(['left bottom']);
+                expect(fieldsNamed(placed, 'MPN').map(f => f.justify)).toEqual(['left top']);
+            });
+
+            // KiCad fields are only horizontal or vertical, so the justification covers the rest
+            test.each([
+                [0, 0, 'left bottom', 'left top'],
+                [90, 90, 'right top', 'right bottom'],
+                [180, 0, 'right top', 'right bottom'],
+                [270, 90, 'left bottom', 'left top'],
+                [-90, 90, 'left bottom', 'left top'],
+            ])('label angle %d gives field angle %d', async (angle, fieldAngle, refdes, mpn) => {
+                const params = `mpn: "ABC"\nrefdes_angle: ${angle}\nmpn_angle: ${angle}`;
+                for (const orientation of ['', 'angle:90', 'flip:"x"']) {
+                    const output = await gen(`
+U1 = ${part(params)}
+at U1 ${orientation}
+`);
+                    const [placed] = parsePlaced(output);
+                    expect(fieldsNamed(placed, 'Reference')).toMatchObject([{ angle: fieldAngle, justify: refdes }]);
+                    expect(fieldsNamed(placed, 'MPN')).toMatchObject([{ angle: fieldAngle, justify: mpn }]);
+                }
+            });
+
+            test('differ per instance while the lib_symbol is shared', async () => {
+                const output = await gen(`${genericDef}
+at ic("ABC", "A")
+..mpn_offsetx = 50
+
+at ic("ABC", "A")
+..mpn_offsetx = 200
+`);
+                expect(libSymbolNames(output)).toHaveLength(1);
+
+                const placed = parsePlaced(output);
+                expect(placed).toHaveLength(2);
+                expect(placed[0].libId).toBe(placed[1].libId);
+
+                const offsets = placed.map(item => fieldsNamed(item, 'MPN')[0].x - item.x)
+                    .sort((a, b) => a - b);
+                expect(offsets[0]).toBeCloseTo(milsToMM(-200 + 50), 3);
+                expect(offsets[1]).toBeCloseTo(milsToMM(-200 + 200), 3);
+            });
+
+            test('different MPNs of one def keep separate lib_symbols', async () => {
+                const output = await gen(`${genericDef}
+at ic("ABC", "A")
+
+at ic("XYZ", "C")
+`);
+                expect(new Set(libSymbolNames(output)).size).toBe(2);
+                const [first, second] = parsePlaced(output);
+                expect(first.libId).not.toBe(second.libId);
+            });
+
+            test('empty mpn emits no MPN property', async () => {
+                const output = await gen(`\nat ${part('mpn: ""')}`);
+                expect(output).not.toContain('(property "MPN"');
+            });
+
+            test.each([
+                ['MPN: "UPPER"\nmpn: "lower"', 'UPPER'],
+                ['MPN: ""\nmpn: "lower"', 'lower'],
+            ])('MPN and mpn emit one property (%j)', async (params, expected) => {
+                const [placed] = parsePlaced(await gen(`\nat ${part(params)}`));
+                expect(fieldsNamed(placed, 'MPN')).toMatchObject([{ value: expected, hidden: false }]);
+            });
+
+            test('invalid angle assigned after creation is rejected', async () => {
+                await expect(gen(`${genericDef}
+U1 = ic("ABC", "A")
+U1.refdes_angle = 45
+at U1
+`)).rejects.toThrow('Invalid refdes_angle');
+            });
+
+            test('invalid anchor assigned after creation is rejected', async () => {
+                await expect(gen(`${genericDef}
+U1 = ic("ABC", "A")
+U1.refdes_anchor = "middle"
+at U1
+`)).rejects.toThrow('Invalid refdes_anchor');
+            });
         });
     });
 
@@ -1296,6 +1636,139 @@ ${body}`;
             const { output } = await generateFixture('script114');
             expect(output).not.toContain('"BUSX"');
             expect(parseLabels(output).some(l => l.text.includes('BUSX'))).toBe(false);
+        });
+
+        test.each([
+            ['text()', 'add text("note", offset_x=-500, offset_y=-100)', '(text "note"'],
+            ['arrow_point()', 'add arrow_point()', 'arrow_point'],
+        ])('%s on a bus net does not keep the bus label or wire', async (_name, graphic, exported) => {
+            const script = (line: string) => `
+from "std" import *
+
+bus1 = create bus:
+    name: "B"
+    pins: "P", "N"
+
+at label("SIG")
+wire right 500 to bus1
+${line}
+
+at bus1:
+    "P": wire right 500 add res(10k) wire right 100 to dgnd()
+    "N": wire right 500 add res(10k) wire right 100 to dgnd()
+`;
+            const plain = await generateSch(script(''), 'bus_plain');
+            const { output, visitor } = await generateSch(script(graphic), 'bus_graphic');
+
+            expect(parseLabels(output).map(l => l.text).sort()).toEqual(['SIG.B.N', 'SIG.B.P']);
+            expect(parseWires(output)).toHaveLength(parseWires(plain.output).length);
+            expect(output).toContain(exported);
+            expectLabelsMatchNetlist(output, visitor);
+        });
+
+        test('text() on a bus net shared with a component pin keeps the label and wires', async () => {
+            const script = (line: string) => `
+from "std" import *
+
+bus1 = create bus:
+    name: "B"
+    pins: "P", "N"
+
+at label("SIG")
+wire right 500 to bus1
+${line}
+
+at label("SIG")
+wire down 300 add res(1k) wire down 100 to dgnd()
+
+at bus1:
+    "P": wire right 500 add res(10k) wire right 100 to dgnd()
+    "N": wire right 500 add res(10k) wire right 100 to dgnd()
+`;
+            const plain = await generateSch(script(''), 'mixed_plain');
+            const { output, visitor } = await generateSch(
+                script('add text("note", offset_x=-500, offset_y=-100)'), 'mixed_text');
+
+            const texts = parseLabels(output).map(l => l.text).sort();
+            expect(texts).toContain('SIG');
+            expect(texts).toEqual(parseLabels(plain.output).map(l => l.text).sort());
+            expect(parseWires(output)).toHaveLength(parseWires(plain.output).length);
+            expectLabelsMatchNetlist(output, visitor);
+        });
+
+        test('text() on a net without a bus keeps the label and wire', async () => {
+            const { output } = await generateSch(`
+from "std" import *
+
+at label("SIG")
+wire right 500
+add text("note")
+`, 'text_no_bus');
+
+            const labels = parseLabels(output);
+            expect(labels.map(l => l.text)).toEqual(['SIG']);
+            expect(wiresAt(parseWires(output), labels[0])).toHaveLength(1);
+            expect(output).toContain('(text "note"');
+        });
+
+        test('buses on separate labels of the same name each get their own pin labels', async () => {
+            const text = `
+from "std" import *
+j1 = create component:
+    pins: 3
+    arrange:
+        left: 1, 2, 3
+j2 = create component:
+    pins: 3
+    arrange:
+        left: 1, 2, 3
+bus1 = create bus:
+    name: "tmp"
+    pins: "A", "B", "C"
+bus2 = create bus:
+    name: "tmp"
+    pins: "A", "B", "C"
+
+at bus1 pin "A"
+wire right 100 to j1 pin 1
+at bus1 pin "B"
+wire auto to j1 pin 2
+at bus1 pin "C"
+wire auto to j1 pin 3
+at label("hello")
+wire right 400
+to bus1
+
+at label("hello")
+wire right 400
+to bus2
+at bus2 pin "A"
+wire right 300 to j2 pin 1
+at bus2 pin "B"
+wire auto to j2 pin 2
+at bus2 pin "C"
+wire auto to j2 pin 3
+`;
+            const { output, visitor } = await generateSch(text, 'shared_label');
+            const labels = parseLabels(output);
+            const wires = parseWires(output);
+
+            for (const pin of ['A', 'B', 'C']) {
+                const matches = labels.filter(l => l.text === `hello.tmp.${pin}`);
+                expect(matches).toHaveLength(2);
+                expect(matches[0].x).not.toBe(matches[1].x);
+
+                // Each label wire leads to a separate component wire
+                for (const l of matches) {
+                    const labelWires = wiresAt(wires, l);
+                    expect(labelWires).toHaveLength(1);
+                    const [x1, y1] = labelWires[0];
+                    expect(wires.filter(w =>
+                        w[0] === x1 && w[1] === y1 ||
+                        w[2] === x1 && w[3] === y1)).toHaveLength(2);
+                }
+            }
+            expectLabelsMatchNetlist(output, visitor);
         });
 
         test('bus inside a module keeps the inner namespace in the label', async () => {
