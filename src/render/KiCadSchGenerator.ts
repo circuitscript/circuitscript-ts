@@ -449,6 +449,11 @@ export class KiCadSchGenerator {
             componentOnBoard = false;
         }
 
+        if (this.isGraphic(rc)) {
+            componentInBom = false;
+            componentOnBoard = false;
+        }
+
         children.push(n('exclude_from_sim', raw('no')));
         children.push(n('in_bom', raw(componentInBom ? 'yes': 'no')));
         children.push(n('on_board', raw(componentOnBoard ? 'yes': 'no')));
@@ -877,13 +882,21 @@ export class KiCadSchGenerator {
         }
 
         const excludeFromBom = params.has('bom_exclude') && params.get('bom_exclude') === true;
+        const isGraphic = this.isGraphic(rc);
 
-        if (params.has('net_name')) {
-            // Power component: manually add Reference since there is no refdes label.
+        const isNet = params.has('net_name');
+        const labelProps = this.buildPlacementProperties(rc);
+        const hasReferenceLabel = labelProps.some(prop =>
+            prop[1] === 'Reference' && prop[2] !== '');
+        const hideReference = isNet || isGraphic || !hasReferenceLabel;
+
+        if (hideReference) {
+            // Without this property KiCad draws the instance reference.
             children.push(
-                n('property', 'Reference', this.getPowerComponentRef(rc),
-                    n('at', raw(0), raw(0), raw(0)),
-                    n('effects', n('font', n('size', raw(1.27), raw(1.27))), n('hide', raw('yes')))
+                n('property', 'Reference',
+                    isNet ? this.getPowerComponentRef(rc) : String(refdes),
+                    n('at', raw(isNet ? 0 : mm(x)), raw(isNet ? 0 : mm(y)), raw(0)),
+                    n('effects', n('font', n('size', raw(1.27), raw(1.27))), this.hideAttrNode())
                 )
             );
         }
@@ -899,7 +912,8 @@ export class KiCadSchGenerator {
         }
 
         // Add properties (Reference / Value) as visible labels in kicad.
-        children.push(...this.buildPlacementProperties(rc));
+        children.push(...labelProps.filter(prop =>
+            !(hideReference && prop[1] === 'Reference')));
 
         // Remaining parameters as hidden custom fields
         const emittedNames = new Set<string>(['Reference']);
@@ -992,8 +1006,8 @@ export class KiCadSchGenerator {
             n('at', raw(mm(x)), raw(mm(y)), raw(usePlacementAngle)),
             ...mirrorNodes,
             n('unit', raw(1)),
-            n('in_bom', raw(excludeFromBom ? 'no' : 'yes')),
-            n('on_board', raw('yes')),
+            n('in_bom', raw(excludeFromBom || isGraphic ? 'no' : 'yes')),
+            n('on_board', raw(isGraphic ? 'no' : 'yes')),
             n('dnp', raw(setNotPlaced ? 'yes' : 'no')),
             ...children
         );
@@ -1061,6 +1075,10 @@ export class KiCadSchGenerator {
 
     private isTableObject(rc: RenderComponent): boolean {
         return rc.component.isTableObject;
+    }
+
+    private isGraphic(rc: RenderComponent): boolean {
+        return rc.component.typeProp === ComponentTypes.graphic;
     }
 
     /**

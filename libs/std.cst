@@ -299,6 +299,7 @@ def marker_point():
 def arrow_point():
     arrow_size = 30
     return create component:
+        type: "graphic"
         pins: 1
         follow_wire_orientation: false
         display: create graphic(params):

@@ -748,6 +748,170 @@ at nmos()
         });
     });
 
+    describe('hidden Reference field', () => {
+        async function gen(script: string, version: KiCadVersion) {
+            const { hasError, visitor } = await runScript(script);
+            expect(hasError).toBe(false);
+            visitor.applySheetFrameComponent();
+            const { sequence, nets } = visitor.getGraph();
+            const documentVariable = visitor.getScope()
+                .variables.get(GlobalDocumentName)! as unknown as DocumentVariable;
+            const styles = getStylesFromDocument(documentVariable);
+            const logger = new Logger();
+            const graphEngine = new NetGraph(logger);
+            graphEngine.setStyles(styles);
+            const { graph, containerFrames } = graphEngine.generateLayoutGraph(sequence, nets);
+            const sheetFrames = await new LayoutEngine(logger).runLayout(graph, containerFrames, nets);
+            return new KiCadSchGenerator(version, '0.0.0')
+                .generate(visitor, sheetFrames, 'hiddenref')[0].output;
+        }
+
+        // Whole Reference nodes, found by matching parentheses.
+        function referenceNodes(output: string): string[] {
+            return Array.from(output.matchAll(/\(property "Reference"/g))
+                .map(m => {
+                    let depth = 0;
+                    for (let i = m.index!; i < output.length; i++) {
+                        if (output[i] === '(') depth++;
+                        else if (output[i] === ')' && --depth === 0) return output.slice(m.index!, i + 1);
+                    }
+                    return '';
+                });
+        }
+
+        function flags(text: string) {
+            return {
+                inBom: /\(in_bom (yes|no)\)/.exec(text)?.[1],
+                onBoard: /\(on_board (yes|no)\)/.exec(text)?.[1],
+            };
+        }
+
+        // lib_symbols comes first and also has Reference and in_bom nodes.
+        function parse(output: string) {
+            const start = output.indexOf('(lib_id ');
+            expect(start).toBeGreaterThan(-1);
+
+            const placed = output.slice(start).split('(lib_id ').slice(1).map(text => {
+                const references = referenceNodes(text);
+                expect(references).toHaveLength(1);
+                return {
+                    ...flags(text),
+                    reference: /^\(property "Reference" "([^"]*)"/.exec(references[0])?.[1],
+                    hidden: references[0].includes('(hide yes)'),
+                    instanceReference: /\(reference "([^"]*)"\)/.exec(text)?.[1],
+                };
+            });
+            return { lib: flags(output.slice(0, start)), placed };
+        }
+
+        describe.each([KiCadVersion.V9, KiCadVersion.V10])('V%s', (version) => {
+            test('marker_point() is hidden and excluded from BOM and board', async () => {
+                const { lib, placed } = parse(await gen(`from "std" import *
+
+at marker_point()
+`, version));
+                expect(lib).toEqual({ inBom: 'no', onBoard: 'no' });
+                expect(placed).toHaveLength(1);
+                expect(placed[0]).toMatchObject({ hidden: true, inBom: 'no', onBoard: 'no' });
+                expect(placed[0].reference).toBeTruthy();
+                expect(placed[0].reference).toBe(placed[0].instanceReference);
+            });
+
+            test('graphic with a refdes label has a single hidden Reference', async () => {
+                const { placed } = parse(await gen(`from "std" import *
+
+def labelled_graphic():
+    return create component:
+        pins: 1
+        type: "graphic"
+        display: create graphic(params):
+            hpin: 1, 0, 0, 100
+            label: params.refdes, 0, 0, name="refdes", font_size=50
+        params:
+            refdes: "X"
+
+at labelled_graphic()
+`, version));
+                expect(placed).toHaveLength(1);
+                expect(placed[0]).toMatchObject({ hidden: true, inBom: 'no', onBoard: 'no' });
+                expect(placed[0].reference).toBeTruthy();
+                expect(placed[0].reference).not.toBe('X');
+                expect(placed[0].reference).toBe(placed[0].instanceReference);
+            });
+
+            test('empty refdes label hides the Reference of a part', async () => {
+                const { placed } = parse(await gen(`from "std" import *
+
+at res(10k)
+..refdes = ""
+`, version));
+                expect(placed).toEqual([{
+                    reference: 'R1', instanceReference: 'R1',
+                    hidden: true, inBom: 'yes', onBoard: 'yes',
+                }]);
+            });
+
+            test('display without a refdes label hides the Reference of a part', async () => {
+                const { placed } = parse(await gen(`from "std" import *
+
+def unlabelled():
+    return create component:
+        pins: 1
+        display: create graphic:
+            hpin: 1, -100, 0, 100
+            rect: 50, 0, 100, 100
+
+at unlabelled()
+`, version));
+                expect(placed).toEqual([{
+                    reference: 'J1', instanceReference: 'J1',
+                    hidden: true, inBom: 'yes', onBoard: 'yes',
+                }]);
+            });
+
+            test('part with a refdes label keeps a visible Reference', async () => {
+                const { placed } = parse(await gen(`from "std" import *
+
+at res(10k)
+`, version));
+                expect(placed).toEqual([{
+                    reference: 'R1', instanceReference: 'R1',
+                    hidden: false, inBom: 'yes', onBoard: 'yes',
+                }]);
+            });
+
+            test('net symbol keeps its hidden #PWR Reference', async () => {
+                const { placed } = parse(await gen(`from "std" import *
+
+at net("5V")
+`, version));
+                expect(placed).toEqual([{
+                    reference: '#PWR01', instanceReference: '#PWR01',
+                    hidden: true, inBom: 'yes', onBoard: 'yes',
+                }]);
+            });
+
+            test('arrow_point() is a graphic and takes no refdes number', async () => {
+                const { placed } = parse(await gen(`from "std" import *
+
+at arrow_point()
+at create component:
+    type: "conn"
+    pins: 2
+`, version));
+                expect(placed).toHaveLength(2);
+                const arrow = placed.find(p => p.instanceReference?.startsWith('arrow_point-'));
+                const connector = placed.find(p => p !== arrow);
+                expect(arrow).toMatchObject({ hidden: true, inBom: 'no', onBoard: 'no' });
+                expect(arrow!.reference).toBe(arrow!.instanceReference);
+                expect(connector).toEqual({
+                    reference: 'J1', instanceReference: 'J1',
+                    hidden: false, inBom: 'yes', onBoard: 'yes',
+                });
+            });
+        });
+    });
+
     describe('component parameters as properties', () => {
         async function gen(script: string) {
             const { hasError, visitor } = await runScript(script);
