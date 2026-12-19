@@ -1341,12 +1341,13 @@ export class KiCadSchGenerator {
 
     /**
      * Names of nets that contain at least one pin on a real component:
-     * not a bus, net label, or internal path object, and not a bus pin.
+     * not a bus, graphic, net label, or internal path object, and not a bus pin.
      */
     private buildSignalNetNames(visitor: ParserVisitor): Set<string> {
         const names = new Set<string>();
         for (const [component, pinId, net] of visitor.getScope().netMap.getNets()) {
             if (component.typeProp === ComponentTypes.bus ||
+                component.typeProp === ComponentTypes.graphic ||
                 component.isNetLabel ||
                 component._isInternalPathObject) continue;
             if (component.pins.get(pinId)?.pinType === PinTypes.Bus) continue;

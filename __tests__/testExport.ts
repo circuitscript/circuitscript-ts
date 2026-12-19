@@ -1470,6 +1470,79 @@ ${body}`;
             expect(parseLabels(output).some(l => l.text.includes('BUSX'))).toBe(false);
         });
 
+        test.each([
+            ['text()', 'add text("note", offset_x=-500, offset_y=-100)', '(text "note"'],
+            ['arrow_point()', 'add arrow_point()', 'arrow_point'],
+        ])('%s on a bus net does not keep the bus label or wire', async (_name, graphic, exported) => {
+            const script = (line: string) => `
+from "std" import *
+
+bus1 = create bus:
+    name: "B"
+    pins: "P", "N"
+
+at label("SIG")
+wire right 500 to bus1
+${line}
+
+at bus1:
+    "P": wire right 500 add res(10k) wire right 100 to dgnd()
+    "N": wire right 500 add res(10k) wire right 100 to dgnd()
+`;
+            const plain = await generateSch(script(''), 'bus_plain');
+            const { output, visitor } = await generateSch(script(graphic), 'bus_graphic');
+
+            expect(parseLabels(output).map(l => l.text).sort()).toEqual(['SIG.B.N', 'SIG.B.P']);
+            expect(parseWires(output)).toHaveLength(parseWires(plain.output).length);
+            expect(output).toContain(exported);
+            expectLabelsMatchNetlist(output, visitor);
+        });
+
+        test('text() on a bus net shared with a component pin keeps the label and wires', async () => {
+            const script = (line: string) => `
+from "std" import *
+
+bus1 = create bus:
+    name: "B"
+    pins: "P", "N"
+
+at label("SIG")
+wire right 500 to bus1
+${line}
+
+at label("SIG")
+wire down 300 add res(1k) wire down 100 to dgnd()
+
+at bus1:
+    "P": wire right 500 add res(10k) wire right 100 to dgnd()
+    "N": wire right 500 add res(10k) wire right 100 to dgnd()
+`;
+            const plain = await generateSch(script(''), 'mixed_plain');
+            const { output, visitor } = await generateSch(
+                script('add text("note", offset_x=-500, offset_y=-100)'), 'mixed_text');
+
+            const texts = parseLabels(output).map(l => l.text).sort();
+            expect(texts).toContain('SIG');
+            expect(texts).toEqual(parseLabels(plain.output).map(l => l.text).sort());
+            expect(parseWires(output)).toHaveLength(parseWires(plain.output).length);
+            expectLabelsMatchNetlist(output, visitor);
+        });
+
+        test('text() on a net without a bus keeps the label and wire', async () => {
+            const { output } = await generateSch(`
+from "std" import *
+
+at label("SIG")
+wire right 500
+add text("note")
+`, 'text_no_bus');
+
+            const labels = parseLabels(output);
+            expect(labels.map(l => l.text)).toEqual(['SIG']);
+            expect(wiresAt(parseWires(output), labels[0])).toHaveLength(1);
+            expect(output).toContain('(text "note"');
+        });
+
         test('buses on separate labels of the same name each get their own pin labels', async () => {
             const text = `
 from "std" import *
