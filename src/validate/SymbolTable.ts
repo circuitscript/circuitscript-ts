@@ -90,7 +90,8 @@ export class SymbolTable {
      * execution context and can shadow parent context variables.
      */
     addVariable(token: Token, fileName: string, executionContext: ExecutionContext, id: string,
-        variableValue: SymbolTableItem | ValueType | null
+        variableValue: SymbolTableItem | ValueType | null,
+        trailers: string[] = [],
     ): SymbolTableItem {
         return this.add(
             fileName,
@@ -98,7 +99,8 @@ export class SymbolTable {
             id,
             ParseSymbolType.Variable,
             {
-                variableValue
+                variableValue,
+                trailers,
             },
             token
         );
@@ -386,6 +388,9 @@ export type SymbolTableItemExtra = {
     funcDefinedParameters?: FunctionDefinedParameter[];
     /** @brief Variable value or type information (for variable symbols) */
     variableValue?: SymbolTableItem | ValueType | null;
+    
+    trailers?: string[] | null,
+    
     /** @brief AST node reference (for undefined symbols) */
     node?: TerminalNode;
 };

@@ -76,6 +76,12 @@ export class SymbolValidatorVisitor extends BaseVisitor {
     enableCachedImportsRead = false;
     enableCachedImportsWrite = false;
 
+    // If true, then do not handle expressions within function definitions.
+    ignoreFunctionDefs = false;
+
+    // If true, only capture local variable assigments.
+    localAssignmentOnly = false;
+
 
     /** @brief Symbol table maintaining all variables, functions, and undefined references */
     symbolTable = new SymbolTable();
@@ -327,6 +333,31 @@ export class SymbolValidatorVisitor extends BaseVisitor {
         const atomText = atomId.getText();
         const executor = this.getExecutor();
 
+        const trailers = ctxCallable.trailer().map(item => {
+            return item.getText();
+        });
+
+        if (this.localAssignmentOnly) {
+
+            // Local variables should not have any trailers.
+            if (trailers.length === 0) {
+                if (!this.symbolTable.exists(executor, atomText)) {
+                    this.addSymbolVariable(atomId.getSymbol(), atomId.getText(),
+                        value, null);
+                } else {
+                    const tmpSymbol = this.symbolTable.get(executor, atomText);
+
+                    if (tmpSymbol.type === ParseSymbolType.Undefined) {
+                        tmpSymbol.type = ParseSymbolType.Variable;
+                    }
+
+                    this.addSymbolInstance(tmpSymbol, atomId.getSymbol());
+                }
+            }
+
+            return null;
+        }
+        
         if (!this.symbolTable.exists(executor, atomText)){
             // If the symbol does not exist yet, then create it.
             this.addSymbolVariable(atomId.getSymbol(), atomId.getText(), value);
@@ -460,7 +491,11 @@ export class SymbolValidatorVisitor extends BaseVisitor {
      *
      * Example: `def myFunction(param1, param2): body`
      */
-    visitFunction_def_expr = (ctx: Function_def_exprContext): void => {
+    visitFunction_def_expr = (ctx: Function_def_exprContext): void => {        
+        if (this.ignoreFunctionDefs) {
+            return;
+        }
+        
         const functionName = ctx.ID().getText();
         
         // Process function parameter definitions
@@ -519,6 +554,10 @@ export class SymbolValidatorVisitor extends BaseVisitor {
             const name = item.getText();
             if (this.symbolTable.exists(executor, name)) {
                 const existing = this.symbolTable.get(executor, name);
+                if (existing.type !== ParseSymbolType.Variable){
+                    existing.type = ParseSymbolType.Variable;
+                }
+                
                 this.addSymbolInstance(existing, item.getSymbol());
             } else {
                 this.addSymbolVariable(item.getSymbol(), name, null);

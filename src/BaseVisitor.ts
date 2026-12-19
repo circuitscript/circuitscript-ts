@@ -653,6 +653,9 @@ export class BaseVisitor extends CircuitScriptParserVisitor<unknown> {
                 if (lastTrailer.call_trailer()) {
                     this.throwWithContext(ctx, `Function not found: ${ctx.getText()}`);
                 }
+
+                // Set the trailer
+                reference.trailers = ctx.trailer().map(item => item.getText());
             }
         }
 
@@ -741,10 +744,15 @@ export class BaseVisitor extends CircuitScriptParserVisitor<unknown> {
     visitAssignment_expr = (ctx: Assignment_exprContext): void => {
         const lhsCtx = ctx.callable_expr();
         this.setResult(lhsCtx, {keepReference: true, throwUndefined: false});
-        const leftSideReference = this.visitResult(lhsCtx);
+        const leftSideReference = this.visitResult(lhsCtx) as AnyReference;
 
         if (ctx.Assign()) {
             // Simple assignment: lhs = rhs
+
+            if (!leftSideReference.found && leftSideReference.rootValue === undefined
+                && leftSideReference.trailers.length > 0) {
+                this.throwWithContext(lhsCtx, 'Name not found: ' + leftSideReference.toVariableString());
+            }
 
             const rhsCtx = ctx.data_expr();
             // eslint-disable-next-line @typescript-eslint/no-explicit-any -- result of unwrapValue (any); flows into heterogeneous setParam/sequence signatures
@@ -981,6 +989,7 @@ export class BaseVisitor extends CircuitScriptParserVisitor<unknown> {
 
             // If the 'defined' method, then go ahead to parse within a 
             // try-catch.
+            // TODO: move 'defined' to a const.
             if (currentReference.found && currentReference.name === 'defined' 
                 && currentReference.trailers.length === 0) {
                 

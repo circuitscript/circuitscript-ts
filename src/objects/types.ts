@@ -49,6 +49,11 @@ export class CFunctionEntry {
     tokens: CommonTokenStream;
     tree: ScriptContext;
 
+
+    // Local variables scanned during the function definition. This will be
+    // used to check if a variable in the scope is local.
+    localVariableNames: string[] = [];
+
     constructor(namespace: string, name: string, 
         execute: CFunction, source?: ParserRuleContext, 
         uniqueId?: string) {

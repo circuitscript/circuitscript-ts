@@ -51,6 +51,10 @@ export class ExecutionScope {
 
     variables: Map<string, ValueType | ClassComponent> = new Map();
 
+    // Stores local variables defined for this scope. This is added when
+    // function is defined.
+    presetLocalVariables: string[] = [];
+
     /* One binding per library, recording how this scope imports it. Keyed by
        the file's basename, or by its file path when another library holds
        that name. */

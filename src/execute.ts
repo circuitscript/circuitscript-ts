@@ -1447,6 +1447,13 @@ export class ExecutionContext {
                 return result;
             }
 
+            /* If id is a local var and it is not found, then return as not 
+             found. This prevents global and local variables from mixing, 
+             similar to python. */
+            if (useCtx.scope.presetLocalVariables.indexOf(idName) !== -1) {
+                return this.referenceNotFound(idName, trailers);
+            }
+
             depth++;
             useCtx = useCtx.scopeParentContext as ExecutionContext;
         }

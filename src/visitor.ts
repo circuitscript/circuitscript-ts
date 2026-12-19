@@ -83,10 +83,11 @@ import { numeric } from "./objects/NumericValue.js";
 import { resolveValuesInTemplateWith } from "./objects/paramTemplate.js";
 import { PinDefinition, PinId, PinIdType } from './objects/PinDefinition.js';
 import { AllPinTypes, normalizePinType, PinTypes, resolvePinType } from './objects/PinTypes.js';
-import { ExecutionScope, FrameAction, PropertyTreeKey, SequenceAction, SequenceItem } from './objects/ExecutionScope.js';
+import { ExecutionScope, PropertyTreeKey, SequenceItem } from './objects/ExecutionScope.js';
 import { AnyReference, CFunctionOptions, CallableParameter, ComplexType, ComponentPin, 
     ComponentPinNet, ComponentPinNetPair, ComponentUnitDefinition, 
     CtxReference, DeclaredReference, Direction, FunctionDefinedParameter, 
+    ParseSymbolType, 
     UndeclaredReference } from './objects/types.js';
 import { BusMainPinName, ColorScheme, ComponentTypes, Defaults, ValidSubtypes, Delimiter1, FrameType, GlobalDocumentName,
     ModuleContainsKeyword, NoNetText, ParamKeys, RefdesFileSuffix, ReferenceTypes, SymbolPinSide,
@@ -115,6 +116,7 @@ import { MarkdownAlign, MarkdownTable, parseMarkdownTable } from './markdownTabl
 import { Scenario, formatScenarioResults } from './objects/Scenario.js';
 import { linkScenarioFunctions, unlinkScenarioFunctions } from './builtinMethods.js';
 import { RefDes } from './objects/RefDes.js';
+import { SymbolValidatorVisitor } from './validate/SymbolValidatorVisitor.js';
 
 // Property trees (component/module/frame definitions) hold arbitrary runtime values
 // that are indexed and narrowed per key by the visitor.
@@ -2359,6 +2361,8 @@ export class ParserVisitor extends BaseVisitor {
                 scopeParentContext: parentCtx
             });
 
+            newExecutor.scope.presetLocalVariables = functionEntry.localVariableNames;
+
             const sameComponentNamespace = executor.componentNamespace === options.componentNamespace;
             if (sameComponentNamespace){
                 this.log(`executors has same component namespace, same tmpComponentNamespaceId is used: ${executor.tmpComponentNamespaceId}`);
@@ -2387,9 +2391,31 @@ export class ParserVisitor extends BaseVisitor {
             return [lastExecution, returnValue];
         };
 
-        this.getExecutor().createFunction(
-            this.getExecutor().namespace, functionName, __runFunc, 
+        // Get local assignments within the function.
+        const localSymbolVisitor = new SymbolValidatorVisitor(true, null,
+            this.environment);
+
+        localSymbolVisitor.ignoreFunctionDefs = true;
+        localSymbolVisitor.localAssignmentOnly = true;
+
+        localSymbolVisitor.visitChildren(ctx);
+        const symbolTable = localSymbolVisitor.getSymbols();
+
+        const functionEntry = this.getExecutor().createFunction(
+            this.getExecutor().namespace, functionName, __runFunc,
             ctx, uniqueFunctionID);
+
+        const localVariables: string[] = [];
+
+        for (const [, item] of symbolTable.getSymbols()) {
+            // The `localAssignmentOnly` flag only retuns symbols without
+            // any trailers.
+            if (item.type === ParseSymbolType.Variable) {
+                localVariables.push(item.id as string);
+            }
+        }
+
+        functionEntry.localVariableNames = localVariables;
     }
 
     visitAt_block_pin_expr = (ctx: At_block_pin_exprContext): void => {
