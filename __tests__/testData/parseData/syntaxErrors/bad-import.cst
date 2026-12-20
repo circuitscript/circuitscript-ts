@@ -1,0 +1,2 @@
+print("bad import")
+imported_value = 4k7

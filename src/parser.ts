@@ -87,21 +87,26 @@ export function parseFileWithVisitor(
     let hasError = false;
     let hasParseError = false;
     
-    try {
-        visitor.visit(tree);
-    } catch (error) {
-        // Error is not handled by the ANTLR parsing code, since the
-        // error will have cancelled subsequent parsing.
-        if (visitor.onErrorHandler){
-            if(error instanceof RuntimeExecutionError){
-                visitor.onErrorHandler(error.message, null, error);
-            } else {
-                throwError = error as BaseError;
-            }
-        } 
-        
+    if (lexerErrorListener.hasSyntaxErrors() || parserErrorListener.hasSyntaxErrors()) {
         hasError = true;
         hasParseError = true;
+    } else {
+        try {
+            visitor.visit(tree);
+        } catch (error) {
+            // Error is not handled by the ANTLR parsing code, since the
+            // error will have cancelled subsequent parsing.
+            if (visitor.onErrorHandler) {
+                if (error instanceof RuntimeExecutionError) {
+                    visitor.onErrorHandler(error.message, null, error);
+                } else {
+                    throwError = error as BaseError;
+                }
+            }
+
+            hasError = true;
+            hasParseError = true;
+        }
     }
     
     const parserTimeTaken = parserTimer.lap();
@@ -132,17 +137,20 @@ export class CircuitscriptParserErrorListener implements ANTLRErrorListener {
         line: number, column: number, msg: string,
         e: RecognitionException | null): void {
 
-        if (this.onErrorHandler && e) {
-            // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- recognition exceptions raised by the parser carry a context
-            this.onErrorHandler(msg, e.ctx!, e);
+        if (offendingSymbol && msg.match("extraneous input 'import' expecting")) {
+            msg = "Invalid import statement";
+        }
+
+        // Drop ANTLR's list of possible tokens, keep single-token hints
+        msg = msg.replace(/ expecting \{.*\}$/s, '');
+
+        if (this.onErrorHandler) {
+            // e is null when ANTLR repairs a single extra or missing token
+            const error = e ?? new ParseSyntaxError(msg, offendingSymbol ?? undefined);
+
+            // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- the handler accepts a null context
+            this.onErrorHandler(msg, e?.ctx ?? null!, error);
         } else {
-
-            if (offendingSymbol && msg.match("extraneous input 'import' expecting")){
-                msg = "Invalid import statement";
-                throw new ParseSyntaxError("Invalid import statement",
-                    offendingSymbol);
-            }
-
             console.log("Syntax error at line", line, ':', column, ' - ', msg);
         }
 

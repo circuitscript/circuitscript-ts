@@ -1,0 +1,3 @@
+import "good-import"
+import "bad-import"
+print("after")

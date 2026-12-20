@@ -102,12 +102,14 @@ export async function renderScriptCustom(scriptData: string, outputPaths: string
         (message: string, context: ParserRuleContext, error?: unknown) => {
             if (error && error instanceof RuntimeExecutionError) {
                 errors.push(error);
+            } else if (error instanceof ParseSyntaxError) {
+                errors.push(error);
             } else if (error && error instanceof RecognitionException) {
-                if (context !== null){
+                if (context !== null) {
                     // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- parser rule contexts always carry start/stop tokens
                     errors.push(new ParseSyntaxError(message, context.start!, context.stop!));
                 } else {
-                    if (error.recognizer){
+                    if (error.recognizer) {
                         const recognizer = error.recognizer;
                         errors.push(new ParseSyntaxError(message, {
                             line: recognizer.currentTokenStartLine,
