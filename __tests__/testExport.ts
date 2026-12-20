@@ -750,8 +750,7 @@ at nmos()
             expect(hasError).toBe(false);
             visitor.applySheetFrameComponent();
             const { sequence, nets } = visitor.getGraph();
-            const documentVariable = visitor.getScope()
-                .variables.get(GlobalDocumentName)! as unknown as DocumentVariable;
+            const documentVariable = visitor.getBuiltInVariable(GlobalDocumentName) as unknown as DocumentVariable;
             const styles = getStylesFromDocument(documentVariable);
             const logger = new Logger();
             const graphEngine = new NetGraph(logger);
