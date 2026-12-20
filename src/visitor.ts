@@ -2319,26 +2319,6 @@ export class ParserVisitor extends BaseVisitor {
         this.setResult(ctx, result);
     }
 
-    private checkValueUndefined(value: unknown, ctx: Data_exprContext): void {
-        if (value === undefined) {
-            this.throwWithContext(ctx, 'Undefined value: ' + ctx.getText());
-        }
-    }
-
-    private checkNoArrayOperands(
-        ctx: ParserRuleContext,
-        op: string,
-        value1: unknown,
-        value2: unknown
-    ): void {
-        if (Array.isArray(unwrapValue(value1)) || Array.isArray(unwrapValue(value2))) {
-            this.throwWithContext(
-                ctx,
-                `Invalid operands for '${op}': arrays do not support this operation`
-            );
-        }
-    }
-
     visitMultiplyExpr = (ctx: MultiplyExprContext): void => {
         const value1 = this.resolveDataExpr<number>(ctx.data_expr(0));
         const value2 = this.resolveDataExpr<number>(ctx.data_expr(1));
@@ -2371,53 +2351,16 @@ export class ParserVisitor extends BaseVisitor {
         const value2 = unwrapValue(
             this.resolveDataExpr<number>(ctx.data_expr(1)));
 
-        if (ctx.Addition() && (typeof value1 === 'string' || typeof value2 === 'string')) {
-            // String concatenation
+        this.checkValueUndefined(value1, assertDefined(ctx.data_expr(0), "Missing data expression"));
+        this.checkValueUndefined(value2, assertDefined(ctx.data_expr(1), "Missing data expression"));
 
-            let tmpValue1 = value1;
-            if (value1 instanceof NumericValue) {
-                tmpValue1 = value1.toDisplayString();
-            }
-
-            let tmpValue2 = value2;
-            if (value2 instanceof NumericValue) {
-                tmpValue2 = value2.toDisplayString();
-            }
-
-            this.checkValueUndefined(tmpValue1, assertDefined(ctx.data_expr(0), "Missing data expression"));
-            this.checkValueUndefined(tmpValue2, assertDefined(ctx.data_expr(1), "Missing data expression"));
-
-            const result = tmpValue1 + tmpValue2;
-            this.setResult(ctx, result);
-
-        } else if (ctx.Addition() && Array.isArray(value1) && Array.isArray(value2)) {
-            // Array concatenation, returns a new array
-            this.setResult(ctx, [...value1, ...value2]);
-        } else if (ctx.Addition() && (value1 instanceof NumericValue) && Array.isArray(value2)){
-            // This sets the tolerance for a given number.
-            try {
-                value1.setTolerances(value2);
-            } catch (err) {
-                this.throwWithContext(ctx, err);
-            }
-            const result = value1;
-            this.setResult(ctx, result);
+        if (ctx.Addition()) {
+            this.setResult(ctx, this.addValues(ctx, value1, value2));
         } else {
-            this.checkNoArrayOperands(ctx, ctx.Addition() ? '+' : '-', value1, value2);
+            this.checkNoArrayOperands(ctx, '-', value1, value2);
             const operator = new NumberOperator();
-            const tmpValue1 = operator.prepare(value1);
-            const tmpValue2 = operator.prepare(value2);
-
-            this.checkValueUndefined(tmpValue1, assertDefined(ctx.data_expr(0), "Missing data expression"));
-            this.checkValueUndefined(tmpValue2, assertDefined(ctx.data_expr(1), "Missing data expression"));
-
-            let result: number | null | NumberOperatorType | HighImpedanceValue = null;
-            if (ctx.Addition()) {
-                result = operator.addition(tmpValue1, tmpValue2);
-            } else if (ctx.Minus()) {
-                result = operator.subtraction(tmpValue1, tmpValue2);
-            }
-            this.setResult(ctx, result);
+            this.setResult(ctx, operator.subtraction(
+                operator.prepare(value1), operator.prepare(value2)));
         }
     }
 

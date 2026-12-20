@@ -1619,6 +1619,10 @@ export class ExecutionContext {
                             value: foundFunc,
                         });
                     }
+
+                    // Not a library member
+                    useValue = undefined;
+                    break;
                 } else {
                     useValue = useValue[trailers[i]];
                 }

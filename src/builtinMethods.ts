@@ -11,7 +11,7 @@ import { HighImpedanceValue, HIGH_IMPEDANCE, NumericValue, numeric, resolveToNum
 import { AnyReference, CallableParameter, CFunctionEntry, ImportedLibrary, NetTypes } from "./objects/types.js";
 import { assertDefined, getOrThrow, unwrapValue } from "./utils.js";
 import { RuntimeExecutionError, ScenarioRuntimeError } from "./errors.js";
-import { ComponentTypes, GlobalDocumentName } from "./globals.js";
+import { ComponentTypes, DefinedFunctionName, GlobalDocumentName } from "./globals.js";
 import { ClassComponent } from "./objects/ClassComponent.js";
 import { Net } from "./objects/Net.js";
 import { PinId, PinIdType } from "./objects/PinDefinition.js";
@@ -63,7 +63,7 @@ const builtInFunctions: [name: string, impl: ((args: any) => any) | null][] = [
     // Returns the net of the current cursor
     ['net_get', null],
 
-    ['defined', null],
+    [DefinedFunctionName, null],
 ];
 
 export const builtInFunctionsNamesList:string[] = builtInFunctions.map(item => item[0]);
@@ -323,15 +323,15 @@ export function linkBuiltInFunctions(context: ExecutionContext, visitor: BaseVis
         }
     });
 
-    context.createFunction(namespace, 'defined', (params) => {
+    context.createFunction(namespace, DefinedFunctionName, (params) => {
         const args = getPositionParams(params);
 
-        let result = false;
-        if (args[0] instanceof AnyReference && args[0].found) {
-            result = true;
-        } else if (args[0] instanceof NumericValue || typeof args[0] === "string") {
-            result = true;
-        }
+        const item = args[0];
+
+        // Any value that resolved counts as defined, including null and false.
+        const result = item instanceof AnyReference
+            ? item.found
+            : item !== undefined;
 
         return [visitor, result];
     });

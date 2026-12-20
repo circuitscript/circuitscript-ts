@@ -132,6 +132,13 @@ export class ParseError extends ParseSyntaxError {
     name = 'ParseError';
 }
 
+/**
+ * Thrown when a name, property or function does not exist. Reported as a
+ * ParseError; the separate class lets `defined()` recognise it.
+ */
+export class UndefinedReferenceError extends ParseError {
+}
+
 
 export function collectErrorChain(error: Error): Error[] {
     const items: Error[] = [];

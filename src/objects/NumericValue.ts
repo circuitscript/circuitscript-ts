@@ -225,6 +225,13 @@ export class NumericValue {
             throw "Invalid format for tolerances";
         }
     }
+
+    /** Returns a duplicate with the given tolerances; this value is unchanged. */
+    withTolerances(tolerances: (PercentageValue| NumericValue)[]): NumericValue {
+        const result = new NumericValue(this.valuePart, this.prefixPart);
+        result.setTolerances(tolerances);
+        return result;
+    }
 }
 
 export type NumberOperatorType = NumericValue | PercentageValue

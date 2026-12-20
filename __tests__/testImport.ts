@@ -460,7 +460,7 @@ describe('mixed namespace and from imports', () => {
 
         // `lib` is now sub/lib.cst, which has no lib_func.
         await expectFails('import "lib"\nimport "sub/lib"\nx = lib.lib_func()\n',
-            'Invalid function');
+            'Function not found: lib.lib_func()');
     });
 
     test('16. a local def hides a namespace of the same name', async () => {

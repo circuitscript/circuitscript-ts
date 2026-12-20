@@ -248,6 +248,9 @@ export const ModuleContainsKeyword = 'contains';
 
 export const GlobalDocumentName = 'document';
 
+// Name of the builtin function that checks if a reference exists
+export const DefinedFunctionName = 'defined';
+
 export const RenderFlags = {
     ShowElementFrames:      false,
     ShowOrigin:             false,

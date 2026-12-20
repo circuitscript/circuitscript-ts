@@ -26,7 +26,7 @@ import { ExecutionContext, ExecutionSettings } from "./execute.js";
 import { Logger } from "./logger.js";
 import { ClassComponent } from "./objects/ClassComponent.js";
 import { Net } from "./objects/Net.js";
-import { HighImpedanceValue, NumberOperator, NumberOperatorType, numeric, NumericValue,
+import { NumberOperator, NumberOperatorType, numeric, NumericValue,
     resolveToNumericValue } from "./objects/NumericValue.js";
 import { PercentageValue } from "./objects/PercentageValue.js";
 import { CallableParameter as CallableArgument, ComplexType, 
@@ -40,14 +40,14 @@ import { CallableParameter as CallableArgument, ComplexType,
     ComponentPinNetPair,
     CFunctionEntry} from "./objects/types.js";
 import { CommonTokenStream, ParserRuleContext } from 'antlr4ng';
-import { BaseNamespace, DoubleDelimiter1, GlobalDocumentName, ParamKeys, 
+import { BaseNamespace, DefinedFunctionName, DoubleDelimiter1, GlobalDocumentName, ParamKeys, 
     ReferenceTypes, TrailerArrayIndex, DefaultMaxNetRenameAttempts } from './globals.js';
 import { assertDefined, getOrThrow, isReference, unwrapValue as unwrapValue } from "./utils.js";
 import { WarningCode, WarningStage } from "./objects/warnings.js";
 import { WarnLogger } from "./objects/WarnLogger.js";
 import { linkBuiltInFunctions } from './builtinMethods.js';
 import { VERSION } from './version.js';
-import { BaseError, throwWithContext, RuntimeExecutionError } from './errors.js';
+import { BaseError, throwWithContext, RuntimeExecutionError, UndefinedReferenceError } from './errors.js';
 import { ExecutionScope, SequenceAction } from './objects/ExecutionScope.js';
 import { NodeScriptEnvironment } from "./environment/environment.js";
 import { PinId } from './objects/PinDefinition.js';
@@ -168,7 +168,6 @@ export class BaseVisitor extends CircuitScriptParserVisitor<unknown> {
     protected componentCreationIndex = 0;
 
     functionCallCtx?: ParserRuleContext;
-    lastUndefinedName: AnyReference | null = null;
 
     constructor(silent = false, 
         onErrorHandler: OnErrorHandler | null = null,
@@ -494,8 +493,6 @@ export class BaseVisitor extends CircuitScriptParserVisitor<unknown> {
 
         let currentReference: AnyReference;
 
-        this.lastUndefinedName = null;
-
         this.log('resolve variable ctx: ' + ctx.getText(), 'atomId', atomId);
         // `foo.bar` keeps the namespace; `foo()` or `foo` may be a merged function `foo`.
         // const isMemberAccess = ctx.trailer(0)?.non_call_trailer()?.ID() != null;
@@ -512,8 +509,8 @@ export class BaseVisitor extends CircuitScriptParserVisitor<unknown> {
         let resultValue = currentReference;
 
         if (throwUndefined && !resultValue.found) {
-            this.lastUndefinedName = resultValue;
-            this.throwWithContext(ctx, 'Name not found: ' + resultValue.toVariableString());
+            this.throwWithContext(ctx, new UndefinedReferenceError(
+                'Name not found: ' + (resultValue.name ?? ctx.getText()), ctx));
         }
 
         if (!keepReference) {
@@ -616,6 +613,8 @@ export class BaseVisitor extends CircuitScriptParserVisitor<unknown> {
 
         if (reference !== undefined && reference.found) {
             ctx.trailer().forEach(ctxTrailer => {
+                this.checkTrailerTarget(reference,
+                    ctxTrailer.call_trailer() !== null, ctx);
 
                 // If the reference type is function and the trailer is
                 // a non callable trailer,  throw an error.
@@ -637,6 +636,7 @@ export class BaseVisitor extends CircuitScriptParserVisitor<unknown> {
 
             if (ctx instanceof Module_callable_exprContext) {
                 const ctxTrailer = ctx.call_trailer();
+                this.checkTrailerTarget(reference, true, ctx);
                 this.setResult(ctxTrailer, {
                     reference,
                     fullComponentNamespace,
@@ -651,7 +651,8 @@ export class BaseVisitor extends CircuitScriptParserVisitor<unknown> {
                 const trailerLength = ctx.trailer().length;
                 const lastTrailer = ctx.trailer(trailerLength - 1) as TrailerContext;
                 if (lastTrailer.call_trailer()) {
-                    this.throwWithContext(ctx, `Function not found: ${ctx.getText()}`);
+                    this.throwWithContext(ctx, new UndefinedReferenceError(
+                        `Function not found: ${ctx.getText()}`, ctx));
                 }
 
                 // Set the trailer
@@ -660,6 +661,18 @@ export class BaseVisitor extends CircuitScriptParserVisitor<unknown> {
         }
 
         return reference;
+    }
+
+    /** Throws if a property is read from, or a call is made on, a missing value. */
+    private checkTrailerTarget(reference: AnyReference, isCall: boolean,
+        ctx: ParserRuleContext): void {
+
+        const value = reference?.value;
+        if (value === undefined || (value === null && !isCall)) {
+            const label = isCall ? 'Function' : 'Name';
+            this.throwWithContext(ctx, new UndefinedReferenceError(
+                `${label} not found: ${ctx.getText()}`, ctx));
+        }
     }
 
     visitCall_trailer = (ctx: Call_trailerContext): void => {
@@ -686,21 +699,33 @@ export class BaseVisitor extends CircuitScriptParserVisitor<unknown> {
         const ctxDataExpr = ctx.data_expr();    // Array access
 
         if (ctxID) {
-            // Extend the property in reference
-            reference.trailers.push(ctxID.getText());
+            /*
+             * The property of an array item belongs to the item, so start
+             * from the item instead of the array that holds it.
+             */
+            const isArrayItem = Array.isArray(reference.trailers[0]);
+            const trailers = isArrayItem ? [] : reference.trailers;
 
-            const useRootValue = reference.rootValue ?? reference.value;
+            // Extend the property in reference
+            trailers.push(ctxID.getText());
+
+            const useRootValue = isArrayItem
+                ? reference.value
+                : reference.rootValue ?? reference.value;
             const useTrailerIndex = reference.trailerIndex ?? 0;
 
             nextReference = this.getExecutor().resolveTrailers(
                 reference.type,
                 useRootValue,
-                reference.trailers
+                trailers
             );
 
-            nextReference.name =
-                [reference.name,
-                ...reference.trailers.slice(useTrailerIndex)].join('.');
+            // Array items and function results have no name
+            if (reference.name !== undefined) {
+                nextReference.name =
+                    [reference.name,
+                    ...trailers.slice(useTrailerIndex)].join('.');
+            }
 
         } else if (ctxDataExpr) {
             const arrayIndex = this.visitResult(ctxDataExpr);
@@ -796,57 +821,99 @@ export class BaseVisitor extends CircuitScriptParserVisitor<unknown> {
             this.setResult(ctx, rhsValue);
         } else {
             // Compound assignment: lhs += rhs, lhs -= rhs, etc.
-            const value = this.visitResult(ctx.data_expr());
+            const op = ctx.AdditionAssign() ? '+=' : ctx.MinusAssign() ? '-='
+                : ctx.MultiplyAssign() ? '*=' : ctx.DivideAssign() ? '/=' : '%=';
+            const targetName = leftSideReference.name ?? lhsCtx.getText();
 
-            if (!leftSideReference.found) {
-                this.throwWithContext(ctx, 'Undefined reference: ' + leftSideReference.name);
+            // The value is undefined for an array index that is out of range
+            if (!leftSideReference.found || leftSideReference.value === undefined) {
+                this.throwWithContext(ctx, 'Undefined reference: ' + targetName);
             }
 
-            const trailers = leftSideReference.trailers ?? [];
-
-            let currentValue: NumberOperatorType | HighImpedanceValue | number | null = null;
-
-            if (trailers.length === 0) {
-                currentValue = this.getExecutor().scope.variables.get(leftSideReference.name) as number;
-            } else {
-                if (leftSideReference.value instanceof ClassComponent) {
-                    currentValue = this.getInstanceParam(leftSideReference.value, trailers);
-                } else if (leftSideReference.value instanceof Object) {
-                    currentValue = leftSideReference.value[trailers.join('.')];
-                }
-            }
-
-            if (currentValue === null) {
+            if (leftSideReference.value === null) {
                 this.throwWithContext(ctx,
-                    'Operator assignment failed: could not get value');
+                    `Cannot use '${op}' on null: ${targetName}`);
             }
 
-            let newValue: number | NumberOperatorType | HighImpedanceValue = 0;
+            const rhsValue = unwrapValue(this.visitResult(ctx.data_expr()));
+            this.checkValueUndefined(rhsValue, ctx.data_expr());
 
-            const operator = new NumberOperator();
+            let newValue: ComplexType;
             if (ctx.AdditionAssign()) {
-                newValue = operator.addition(
-                    currentValue as NumberOperatorType | HighImpedanceValue, value);
-            } else if (ctx.MinusAssign()) {
-                newValue = operator.subtraction(
-                    currentValue as NumberOperatorType | HighImpedanceValue, value);
-            } else if (ctx.MultiplyAssign()) {
-                newValue = operator.multiply(
-                    currentValue as NumberOperatorType | HighImpedanceValue, value);
-            } else if (ctx.DivideAssign()) {
-                newValue = operator.divide(
-                    currentValue as NumberOperatorType | HighImpedanceValue, value);
-            } else if (ctx.ModulusAssign()) {
-                newValue = operator.modulus(
-                    currentValue as NumberOperatorType | HighImpedanceValue, value);
+                newValue = this.addValues(ctx, leftSideReference.value, rhsValue);
             } else {
-                this.throwWithContext(ctx,
-                    'Operator assignment failed: could not perform operator');
+                this.checkNoArrayOperands(ctx, op, leftSideReference.value, rhsValue);
+
+                const operator = new NumberOperator();
+                const currentValue = operator.prepare(leftSideReference.value);
+                const value = operator.prepare(rhsValue);
+
+                if (ctx.MinusAssign()) {
+                    newValue = operator.subtraction(currentValue, value);
+                } else if (ctx.MultiplyAssign()) {
+                    newValue = operator.multiply(currentValue, value);
+                } else if (ctx.DivideAssign()) {
+                    newValue = operator.divide(currentValue, value);
+                } else {
+                    newValue = operator.modulus(currentValue, value);
+                }
             }
 
             this.assignValueToReference([], leftSideReference, lhsCtx, newValue);
             this.setResult(ctx, newValue);
         }
+    }
+
+    protected checkValueUndefined(value: unknown, ctx: ParserRuleContext): void {
+        if (value === undefined) {
+            this.throwWithContext(ctx, 'Undefined value: ' + ctx.getText());
+        }
+    }
+
+    protected checkNoArrayOperands(
+        ctx: ParserRuleContext,
+        op: string,
+        value1: unknown,
+        value2: unknown
+    ): void {
+        if (Array.isArray(unwrapValue(value1)) || Array.isArray(unwrapValue(value2))) {
+            this.throwWithContext(
+                ctx,
+                `Invalid operands for '${op}': arrays do not support this operation`
+            );
+        }
+    }
+
+    /** Adds two values, shared by the `+` and `+=` operators. */
+    protected addValues(ctx: ParserRuleContext, value1: unknown,
+        value2: unknown): ComplexType {
+
+        if (typeof value1 === 'string' || typeof value2 === 'string') {
+            // String concatenation
+            const [text1, text2] = [value1, value2].map(value =>
+                value instanceof NumericValue ? value.toDisplayString() : value);
+            return `${text1}${text2}`;
+        }
+
+        if (Array.isArray(value1) && Array.isArray(value2)) {
+            // Array concatenation, returns a new array
+            return [...value1, ...value2];
+        }
+
+        if (value1 instanceof NumericValue && Array.isArray(value2)) {
+            // Returns the number with the given tolerances
+            try {
+                return value1.withTolerances(value2);
+            } catch (err) {
+                this.throwWithContext(ctx, err);
+            }
+        }
+
+        this.checkNoArrayOperands(ctx, '+', value1, value2);
+        const operator = new NumberOperator();
+        return operator.addition(
+            operator.prepare(value1 as NumberOperatorType),
+            operator.prepare(value2 as NumberOperatorType));
     }
 
     protected assignValueToReference(
@@ -987,17 +1054,24 @@ export class BaseVisitor extends CircuitScriptParserVisitor<unknown> {
         const ctxParameters = ctx.parameters();
         if (ctxParameters) {
 
-            // If the 'defined' method, then go ahead to parse within a 
-            // try-catch.
-            // TODO: move 'defined' to a const.
-            if (currentReference.found && currentReference.name === 'defined' 
+            /*
+             * `defined` is false only when a reference in its own argument is
+             * missing. A deeper execution stack means the error came from
+             * inside a called function, so it is raised like any other.
+             */
+            if (currentReference.found && currentReference.name === DefinedFunctionName
                 && currentReference.trailers.length === 0) {
                 
+                const stackDepth = this.executionStack.length;
                 try {
                     parameters = this.visitResult(ctxParameters);
                 } catch (err) {
-                    this.log('`defined` function params threw err: ', err);
-                    parameters = [["position", 0, this.lastUndefinedName]];
+                    if (!(err instanceof UndefinedReferenceError)
+                        || this.executionStack.length !== stackDepth) {
+                        throw err;
+                    }
+                    // undefined marks a failed lookup; null is a valid value.
+                    parameters = [["position", 0, undefined]];
                 }
             } else {
                 parameters = this.visitResult(ctxParameters);
@@ -2012,11 +2086,6 @@ export class BaseVisitor extends CircuitScriptParserVisitor<unknown> {
                 }
             }
         }
-    }
-
-    protected getInstanceParam<T>(object: ClassComponent, trailers: string[]): T {
-        const paramName = trailers[0];
-        return object.getParam(paramName) as T;
     }
 
     protected enterNewChildContext(params: NewChildContextParams): ExecutionContext {
