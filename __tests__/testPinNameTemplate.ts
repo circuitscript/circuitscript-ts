@@ -307,4 +307,127 @@ wire right 100
             .filter(w => w.code === WarningCode.ArrangePinUnknown);
         expect(unknown).toHaveLength(0);
     });
+
+    test('single numbered name on a side', async () => {
+        const { hasError, visitor } = await runScript(`
+tmp = create component:
+    pins:
+        1: "VDD_{}"
+        2: "B"
+    arrange:
+        left: "VDD_1"
+        right: "B"
+
+at tmp pin 2
+wire right 100
+`);
+        expect(hasError).toBe(false);
+        const unknown = visitor.getWarnings()
+            .filter(w => w.code === WarningCode.ArrangePinUnknown);
+        expect(unknown).toHaveLength(0);
+    });
+
+    test('single base name on a side fails validation', async () => {
+        const err = await runScriptExpectErrorObject(`
+tmp = create component:
+    pins:
+        1: "VDD_{}"
+        2: "B"
+    arrange:
+        left: "VDD"
+        right: "B"
+
+at tmp pin 2
+wire right 100
+`);
+        expect(err.message).toContain('Could not find pin VDD');
+        // The `left:` line
+        expect(err.startToken.line).toBe(7);
+    });
+
+    test('single plain name on a side', async () => {
+        const { hasError } = await runScript(`
+tmp = create component:
+    pins:
+        1: "A"
+        2: "B"
+    arrange:
+        left: "A"
+        right: "B"
+
+at tmp pin 2
+wire right 100
+`);
+        expect(hasError).toBe(false);
+
+        const message = await runScriptExpectError(`
+tmp = create component:
+    pins:
+        1: "A"
+        2: "B"
+    arrange:
+        left: "C"
+        right: "B"
+
+at tmp pin 2
+wire right 100
+`);
+        expect(message).toContain('Could not find pin C');
+    });
+
+    test('same single name on two sides warns', async () => {
+        const { hasError, visitor } = await runScript(`
+tmp = create component:
+    pins:
+        1: "A"
+        2: "B"
+    arrange:
+        left: "A"
+        right: "A"
+
+at tmp pin 2
+wire right 100
+`);
+        expect(hasError).toBe(false);
+        const duplicates = visitor.getWarnings()
+            .filter(w => w.code === WarningCode.ArrangePinDuplicate);
+        // The runtime check adds its own warning, so the count is not asserted
+        expect(duplicates.map(w => w.message))
+            .toContain('Pin A specified more than once');
+    });
+
+    test('single string pin id on a side', async () => {
+        const { hasError } = await runScript(`
+tmp = create component:
+    pins:
+        "PA": "X"
+        2: "B"
+    arrange:
+        left: "PA"
+        right: "B"
+
+at tmp pin 2
+wire right 100
+`);
+        expect(hasError).toBe(false);
+    });
+
+    test('empty string on a side only warns', async () => {
+        const { hasError, visitor } = await runScript(`
+tmp = create component:
+    pins:
+        1: "A"
+        2: "B"
+    arrange:
+        left: ""
+        right: "B"
+
+at tmp pin 2
+wire right 100
+`);
+        expect(hasError).toBe(false);
+        const unknown = visitor.getWarnings()
+            .filter(w => w.code === WarningCode.ArrangePinUnknown);
+        expect(unknown.length).toBeGreaterThan(0);
+    });
 });
