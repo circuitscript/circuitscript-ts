@@ -18,6 +18,7 @@ import { RuntimeExecutionError } from "../errors.js";
 import { comparePinIds } from '../helpers.js';
 import { RefDes } from './RefDes.js';
 import { CtxReference, ParamMap, ParamValue } from './types.js';
+import type { ComponentBehavior } from "../behavior.js";
 
 export class ComponentUnit {
     parent: ClassComponent;
@@ -332,7 +333,7 @@ export class ClassComponent {
     simProp: Map<string, unknown> | null = null;
 
     /** Stores behavioral prop */
-    behaviorProp: Map | null = null;
+    behaviorProp: ComponentBehavior | null = null;
 
     // ERC-only net-bridging flag for 2-pin components. Stored in `parameters` (like any
     // other param) so it can be read/written post-creation via `instance.erc_net_bridge`;
@@ -457,6 +458,10 @@ export class ClassComponent {
 
     hasParam(key: string): boolean {
         return this.parameters.has(key);
+    }
+
+    removeParam(key: string): void {
+        this.parameters.delete(key);
     }
 
     private refreshPinsCache(): void {

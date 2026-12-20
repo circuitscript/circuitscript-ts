@@ -1192,6 +1192,12 @@ export class SymbolPlaceholder extends SymbolGraphic {
             positionParams[0] = new PinId(positionParams[0]);
         }
 
+        // Use the name expanded from "{}" when the visitor recorded one
+        if (positionParams[0] instanceof PinId) {
+            pinNameParam = drawing.pinNameOverrides.get(
+                positionParams[0].getHashValue()) ?? pinNameParam;
+        }
+
         drawing.addPinMM(...positionParams, lineColor, displayPinId, displayPinName, pinNameParam);
 
         // Add a label for the pinId and pinName
@@ -2417,6 +2423,9 @@ export class SymbolDrawingCommands extends SymbolDrawing {
 
     postCallback: null | ((commands: GraphicExprCommand[], variables: Map<string, any>) => GraphicExprCommand[]) = null;
 
+    // Pin names expanded from "{}", keyed by PinId hash value
+    pinNameOverrides: Map<string, string> = new Map();
+
     // eslint-disable-next-line @typescript-eslint/no-explicit-any -- variable values are untyped script values (see SymbolDrawing.variables)
     constructor(callback: (variables: Map<string, any>, dataKeys:boolean) => GraphicExprCommand[]){
         super();
@@ -2484,6 +2493,8 @@ export class SymbolDrawingCommands extends SymbolDrawing {
     clone(): SymbolDrawingCommands {
         const cloned = new SymbolDrawingCommands(this.callback);
         cloned.variables = this.variables;
+        // Shared by reference so component copies keep the expanded labels
+        cloned.pinNameOverrides = this.pinNameOverrides;
         return cloned;
     }
 

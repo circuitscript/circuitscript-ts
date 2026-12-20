@@ -1,0 +1,75 @@
+from "std" import *
+
+gnd = dgnd()
+
+# Case 1: create-time behavior replaced (topology from script4.cst)
+v5 = supply("5V")
+
+zdrop = create component:
+    pins:
+        1: "A"
+        2: "B"
+
+    arrange:
+        left: "A"
+        right: "B"
+
+    behavior: create behavior:
+        set_voltage_diff("A", "B", 0.7)
+
+zdrop_behavior = create behavior:
+    set_voltage_diff("A", "B", 1.5)
+
+behavior_set(zdrop, zdrop_behavior)
+
+at v5
+wire right 100
+add res(1k)
+wire right 100
+to zdrop pin "A"
+
+at zdrop pin "B"
+wire right 100
+add res(1k)
+wire right 100
+to gnd
+
+# Case 2: instance-level override replaced (topology from script9.cst)
+led1 = led("GREEN")
+led1.behavior = create behavior:
+    set_voltage_diff(2, 1, 2.1)
+
+led1_behavior = create behavior:
+    set_voltage_diff(2, 1, 1.8)
+
+behavior_set(led1, led1_behavior)
+
+vcc = supply("3V3")
+
+at vcc
+wire down 100
+add led1 pin 2
+wire down 100
+add label("mid-pt")
+
+wire down 100
+add res(1k)
+wire down 100
+to gnd
+
+create scenario "behavior_set replaces create-time behavior":
+    set_voltage(v5, 5)
+    set_voltage(vcc, 3.3)
+
+    evaluate()
+
+    expect(1.45 < voltage(zdrop, "A") - voltage(zdrop, "B") < 1.55)
+    expect(3.2 < voltage(zdrop, "A") < 3.3)
+
+create scenario "behavior_set removes instance-level behavior override":
+    set_voltage(v5, 5)
+    set_voltage(vcc, 3.3)
+
+    evaluate()
+
+    expect(1.45 < voltage_net("mid-pt") < 1.55)

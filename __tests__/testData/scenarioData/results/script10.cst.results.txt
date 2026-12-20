@@ -1,0 +1,2 @@
+  ✓ behavior_set replaces create-time behavior
+  ✓ behavior_set removes instance-level behavior override

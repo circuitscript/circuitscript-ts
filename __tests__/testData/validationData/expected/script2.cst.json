@@ -660,6 +660,14 @@
         "variable"
     ],
     [
+        "--.[std].sheet_generator_sym.revision",
+        "variable"
+    ],
+    [
+        "--.[std].sheet_generator_sym.title",
+        "variable"
+    ],
+    [
         "--.[std].sheet_generator_sym.horizontal_1",
         "variable"
     ],
@@ -772,6 +780,14 @@
         "function"
     ],
     [
+        "--.[std].sheet_A1_sym.revision",
+        "variable"
+    ],
+    [
+        "--.[std].sheet_A1_sym.title",
+        "variable"
+    ],
+    [
         "--.to_mils",
         "function"
     ],
@@ -792,6 +808,14 @@
         "function"
     ],
     [
+        "--.[std].sheet_A2_sym.revision",
+        "variable"
+    ],
+    [
+        "--.[std].sheet_A2_sym.title",
+        "variable"
+    ],
+    [
         "--.[std].sheet_A2_sym.paper_width",
         "variable"
     ],
@@ -806,6 +830,14 @@
     [
         "--.[std].sheet_A3",
         "function"
+    ],
+    [
+        "--.[std].sheet_A3_sym.revision",
+        "variable"
+    ],
+    [
+        "--.[std].sheet_A3_sym.title",
+        "variable"
     ],
     [
         "--.[std].sheet_A3_sym.paper_width",
@@ -824,6 +856,14 @@
         "function"
     ],
     [
+        "--.[std].sheet_A4_sym.revision",
+        "variable"
+    ],
+    [
+        "--.[std].sheet_A4_sym.title",
+        "variable"
+    ],
+    [
         "--.[std].sheet_A4_sym.paper_width",
         "variable"
     ],
@@ -838,6 +878,14 @@
     [
         "--.[std].sheet_A5",
         "function"
+    ],
+    [
+        "--.[std].sheet_A5_sym.revision",
+        "variable"
+    ],
+    [
+        "--.[std].sheet_A5_sym.title",
+        "variable"
     ],
     [
         "--.[std].sheet_A5_sym.paper_width",
@@ -860,6 +908,10 @@
         "variable"
     ],
     [
+        "--.[std].sheet_A6_sym.title",
+        "variable"
+    ],
+    [
         "--.[std].sheet_A6_sym.paper_width",
         "variable"
     ],
@@ -869,10 +921,6 @@
     ],
     [
         "--.[std].sheet_A6_sym.margin",
-        "variable"
-    ],
-    [
-        "--.[std].sheet_A6_sym.tmp_sheet",
         "variable"
     ],
     [

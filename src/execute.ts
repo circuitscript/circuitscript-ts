@@ -13,6 +13,7 @@ import { BlockTypes } from "./objects/BlockTypes.js";
 import { assertDefined, getOrThrow } from "./utils.js";
 import { WarningCode, WarningStage } from "./objects/warnings.js";
 import type { WarnLogger } from "./objects/WarnLogger.js";
+import type { ComponentBehavior } from "./behavior.js";
 import { ClassComponent, ComponentUnit, ModuleComponent } from './objects/ClassComponent.js';
 import { ActiveObject, ExecutionScope, FrameAction, 
     SequenceAction,
@@ -305,7 +306,7 @@ export class ExecutionContext {
             followWireOrientation: boolean,
             units: [string, ComponentUnitDefinition][],
 
-            behavior?: Map<unknown, unknown>,
+            behavior?: ComponentBehavior,
 
             sim?: Map<string, unknown>,
 

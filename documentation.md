@@ -162,6 +162,30 @@ new_comp = create symbol:
         2: power, "GND"
 ```
 
+#### Auto-numbered pin names
+A `{}` in a pin name is replaced by a running number. Each component keeps one counter per template string: it starts at 1, follows pin definition order, and is shared across the `unit:` blocks of the component. `"VDD_{}"` and `"VDDIO_{}"` count separately.
+```
+new_comp = create component:
+    pins:
+        1: "VDD_{}", "power_input"
+        2: "PA0"
+        3: "VDDIO_{}", "power_input"
+        4: "VDD_{}", "power_input"
+```
+Pin 1 is named `VDD_1`, pin 3 `VDDIO_1` and pin 4 `VDD_2`.
+
+Several pins can share one definition line. The line below names pins 1, 5 and 9 `VDD_1`, `VDD_2` and `VDD_3`:
+```
+        1, 5, 9: "VDD_{}", "power_input"
+```
+
+Rules:
+- References use the final name, e.g. `pin "VDD_2"`, `arrange:` entries, `pins_match` and `has_pin`. The base name `"VDD"` does not resolve to any pin.
+- A name may contain only one `{}`.
+- A generated name that matches another pin's name, alt name or string pin id in the same component is an error.
+- Only the primary pin name is expanded. Alt names are used as written.
+- Module `ports:` names and pins in `type: "graphic"` symbols are not expanded.
+- Other characters, such as `#` and `*`, are literal: `"CS#"` stays `CS#`.
 
 
 ### Functions and symbols

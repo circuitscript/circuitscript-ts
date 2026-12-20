@@ -1,0 +1,39 @@
+# Pin names with {} are auto-numbered per component
+
+from "std" import *
+
+v3v3 = supply("3V3")
+gnd = dgnd()
+
+U1 = create component:
+    pins:
+        1, 5: "VDD_{}", "power_input"
+        2: "CS#", "input"
+        3: "GND", "power_input"
+        9: "VDD_{}", "power_input"
+    arrange:
+        left: "VDD_1", "VDD_2", "VDD_3"
+        right: "CS#", "GND"
+    params:
+        refdes: "U1"
+
+U2 = create component:
+    display: create graphic (params):
+        crect: 0, 0, 200, 300
+        hpin: 1, "VDD_{}", -200, -50, 100
+        hpin: 2, "VDD_{}", -200, 50, 100
+        label: params.refdes, -100, -170
+    params:
+        refdes: "U2"
+
+at U1 pin "VDD_2"
+wire left 100
+to v3v3
+
+at U1 pin "GND"
+wire right 100
+to gnd
+
+at U2 pin "VDD_2"
+wire left 100
+to v3v3

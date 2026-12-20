@@ -4,7 +4,9 @@ import PDFDocument from "pdfkit";
 import crypto from 'crypto';
 
 import { generatePdfOutput, generateSvgOutput, renderSheetsToSVG } from "../src/render/render.js";
-import { compareSvgToFile, orderNets, parseNets, renderCommon, runScript, runScriptExpectError } from "./helpers.js";
+import { compareSvgToFile, getTestEnvironment, orderNets, parseNets, renderCommon, runScript,
+    runScriptExpectError } from "./helpers.js";
+import { renderScript } from "../src/pipeline.js";
 import { defaultZoomScale } from '../src/globals.js';
 import { Logger } from '../src/logger.js';
 import { getStylesFromDocument } from '../src/styles.js';
@@ -188,7 +190,9 @@ describe('Render tests', () => {
         ['script146.cst', 'multiple instances of same bus net drawn is drawn correctly'],
         ['script147.cst', 'SymbolCustom refdes and mpn label placement params'],
 
-        ['script131.cst', 'place_default frame param: unplaced parts, nets and ground still drawn']
+        ['script131.cst', 'place_default frame param: unplaced parts, nets and ground still drawn'],
+
+        ['script149.cst', 'pin names with {} placeholder are auto-numbered']
 
     ])('render - %s (%s)', async (scriptPath, title, extra = "") => {
         const { sheetFrames, documentVariable, componentPinNets } = await renderCommon(mainPath + scriptPath);
@@ -355,6 +359,52 @@ describe('Render tests', () => {
         for (const label of notRendered) {
             expect(svgOutput).not.toContain(label);
         }
+    });
+
+    test('sheet_Ax revision/title defaults with per-sheet overrides', async () => {
+        const { sheetFrames, documentVariable } = await renderCommon(mainPath + 'script148.cst');
+        const styles = getStylesFromDocument(documentVariable);
+        const { canvas: svgCanvas } = renderSheetsToSVG(sheetFrames,
+            new Logger(), documentVariable, styles);
+        const svgOutput = generateSvgOutput(svgCanvas, defaultZoomScale);
+        const count = (text: string): number => svgOutput.split(text).length - 1;
+
+        expect(count('Rev: R2')).toBe(2);
+        expect(count('Rev: R5')).toBe(1);
+        expect(count('DOC_TITLE')).toBe(2);
+        expect(count('SHEET_ONE')).toBe(1);
+        expect(svgOutput).not.toContain('Sheet title');
+        expect(svgOutput).not.toContain('Rev: V1');
+    });
+
+    test('every sheet_Ax accepts revision and title and keeps defaults', async () => {
+        const environment = getTestEnvironment();
+        await environment.prepareSVGEnvironment();
+
+        const render = (sheetCall: string) => renderScript(
+            `from "std" import *\n\ndocument.sheet_type = ${sheetCall}\ngnd = dgnd()\n\nsheet:\n    at gnd\n    wire down 100\n    to gnd\n`,
+            [], {
+                dumpNets: false, dumpData: false, showStats: false,
+                environment, inputPath: 'scratch.cst',
+            });
+
+        for (const size of ['A1', 'A2', 'A3', 'A4', 'A5', 'A6']) {
+            const result = await render(`sheet_${size}(revision="RX_${size}", title="T_${size}")`);
+            expect(result.errors.length).toBe(0);
+            expect(result.outputReturn).toContain(`Rev: RX_${size}`);
+            expect(result.outputReturn).toContain(`T_${size}`);
+            expect(result.outputReturn).toContain(`Size: ${size}`);
+        }
+
+        // Positional revision, previously ignored by sheet_A6
+        const positional = await render('sheet_A6("R2")');
+        expect(positional.errors.length).toBe(0);
+        expect(positional.outputReturn).toContain('Rev: R2');
+
+        const result = await render('sheet_A4()');
+        expect(result.errors.length).toBe(0);
+        expect(result.outputReturn).toContain('Rev: V1');
+        expect(result.outputReturn).toContain('Sheet title');
     });
 
     test('graphic pre: block variables drive later commands', async () => {

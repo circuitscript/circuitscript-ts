@@ -85,6 +85,9 @@ export class PinDefinition {
     name: string;
     altNames: string[];
 
+    /* Original name with "{}" before expansion, or null */
+    templateName: string | null = null;
+
     side: string = PortSide.EAST;
 
     position = -1;

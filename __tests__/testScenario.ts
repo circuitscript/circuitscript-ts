@@ -14,6 +14,7 @@ describe('Scenario tests', () => {
         ['script7.cst', 'resistance() and resistance_net()'],
         ['script8.cst', 'voltage_net()'],
         ['script9.cst', 'instance-level behavior override sets a fixed voltage drop'],
+        ['script10.cst', 'behavior_set replaces create-time behavior and instance override'],
     ])('scenario - %s (%s)', async (scriptPath, _title) => {
         const { svgOutput, scenarioResultsText } = await renderScenarioCommon(mainPath + scriptPath);
 
@@ -102,6 +103,90 @@ create scenario "Before evaluate":
 `;
         const message = await runScriptExpectError(script);
         expect(message).toMatch(/resistance: evaluate\(\) has not been called/);
+    });
+
+    test('behavior_set() with one argument throws', async () => {
+        const script = `${minimalCircuit}
+behavior_set(v5)
+`;
+        const message = await runScriptExpectError(script);
+        expect(message).toMatch(/behavior_set: expected 2 arguments/);
+    });
+
+    test('behavior_set() on a non-component throws', async () => {
+        const script = `${minimalCircuit}
+b = create behavior:
+    set_voltage_diff(1, 2, 1.0)
+behavior_set(1, b)
+`;
+        const message = await runScriptExpectError(script);
+        expect(message).toMatch(/behavior_set: first argument must be a component/);
+    });
+
+    test('behavior_set() with a non-behavior throws', async () => {
+        const script = `${minimalCircuit}
+behavior_set(v5, 5)
+`;
+        const message = await runScriptExpectError(script);
+        expect(message).toMatch(/behavior_set: second argument must be a behavior/);
+    });
+
+    test('behavior_set() inside scenario throws', async () => {
+        const script = `${minimalCircuit}
+b = create behavior:
+    set_voltage_diff(1, 2, 1.0)
+
+create scenario "behavior_set inside scenario":
+    behavior_set(v5, b)
+    evaluate()
+`;
+        const message = await runScriptExpectError(script);
+        expect(message).toMatch(/behavior_set: cannot be called inside a scenario/);
+    });
+
+    test('behavior_set() from a def called inside scenario throws', async () => {
+        const script = `${minimalCircuit}
+b = create behavior:
+    set_voltage_diff(1, 2, 1.0)
+
+def swap_behavior():
+    behavior_set(v5, b)
+
+create scenario "behavior_set from def in scenario":
+    swap_behavior()
+    evaluate()
+`;
+        const message = await runScriptExpectError(script);
+        expect(message).toMatch(/behavior_set: cannot be called inside a scenario/);
+    });
+
+    test('behavior_set() from a behavior block throws', async () => {
+        const script = `${minimalCircuit}
+b = create behavior:
+    set_voltage_diff(1, 2, 1.0)
+
+sw = create component:
+    pins:
+        1: "A"
+        2: "B"
+    arrange:
+        left: "A"
+        right: "B"
+    behavior: create behavior:
+        behavior_set(v5, b)
+
+at v5
+wire down 100
+add sw pin "A"
+wire down 100
+to gnd
+
+create scenario "behavior_set from behavior block":
+    set_voltage(v5, 5)
+    evaluate()
+`;
+        const message = await runScriptExpectError(script);
+        expect(message).toMatch(/behavior_set: cannot be called inside a scenario/);
     });
 });
 

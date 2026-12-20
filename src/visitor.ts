@@ -82,6 +82,7 @@ import { ParamDefinition } from "./objects/ParamDefinition.js";
 import { numeric } from "./objects/NumericValue.js";
 import { resolveValuesInTemplateWith } from "./objects/paramTemplate.js";
 import { PinDefinition, PinId, PinIdType } from './objects/PinDefinition.js';
+import { PinNameNumberer } from './objects/PinNameTemplate.js';
 import { AllPinTypes, normalizePinType, PinTypes, resolvePinType } from './objects/PinTypes.js';
 import { ExecutionScope, PropertyTreeKey, SequenceItem } from './objects/ExecutionScope.js';
 import { AnyReference, CFunctionOptions, CallableParameter, ComplexType, ComponentPin, 
@@ -408,8 +409,17 @@ export class ParserVisitor extends BaseVisitor {
         const typeProp = properties.get('type') ?? null;
         const copy = properties.get('copy') ?? false;
 
-        const unitDefinitions = this.extractComponentUnitProperties(properties, 
-            typeProp);
+        let unitDefinitions: [string, ComponentUnitDefinition][] = [];
+        try {
+            unitDefinitions = this.extractComponentUnitProperties(properties,
+                typeProp);
+        } catch (err) {
+            // Only add context to errors that have none
+            if (err instanceof RuntimeExecutionError && err.startToken === undefined) {
+                this.throwWithContext(ctx, err);
+            }
+            throw err;
+        }
 
         const subtype = properties.get('subtype') ?? null;
         if (subtype !== null && typeof typeProp === 'string') {
@@ -465,8 +475,9 @@ export class ParserVisitor extends BaseVisitor {
     }
 
     private extractComponentUnitDefinition(properties: Map<string, unknown>, 
-        typeProp: string | null = null,
-        lastNumericPinId = 0): ComponentUnitDefinition {
+        typeProp: string | null,
+        lastNumericPinId: number,
+        numberer: PinNameNumberer): ComponentUnitDefinition {
         
         const width = (properties.get('width') as NumericValue)?? null;
         const height = (properties.get('height') as NumericValue) ?? null;
@@ -474,7 +485,7 @@ export class ParserVisitor extends BaseVisitor {
         const followWireOrientation = (properties.get(ParamKeys.FollowWireOrientation) as boolean) ?? true;
 
         const arrange = properties.get('arrange') ?? null;
-        const display = (properties.get('display') as SymbolDrawingCommands) ?? null;
+        let display = (properties.get('display') as SymbolDrawingCommands) ?? null;
 
         const suffix = (properties.get('suffix') as string) ?? null;
 
@@ -490,6 +501,9 @@ export class ParserVisitor extends BaseVisitor {
             // used during graphics creation.
             display.variables = properties.get('params') ?? new Map();
 
+            // Expanded pin labels, keyed by PinId hash value
+            const overrides = new Map<string, string>();
+
             const drawCommands = display.getCommands();
             drawCommands.forEach(command => {
                 const [commandValue,] = command;
@@ -501,11 +515,16 @@ export class ParserVisitor extends BaseVisitor {
                     let pinName = id.toString();
 
                     let pinType = PinTypes.Passive;
+                    let rawPinName: string | null = null;
 
                     // If a string follows the pin ID, it is the pin name.
                     // An optional second string is the pin type.
                     if (typeof command[1][1] === 'string'){
-                        pinName = command[1][1];
+                        rawPinName = command[1][1];
+                        pinName = numberer.expand(rawPinName);
+                        if (pinName !== rawPinName) {
+                            overrides.set(id.getHashValue(), pinName);
+                        }
 
                         if (typeof command[1][2] === 'string'){
                             const pinTypeString = normalizePinType(command[1][2]);
@@ -515,13 +534,25 @@ export class ParserVisitor extends BaseVisitor {
                         }
                     }
 
-                    pins.push(new PinDefinition(id, id.getType(),
-                        pinName, pinType));
+                    const pinDefinition = new PinDefinition(id, id.getType(),
+                        pinName, pinType);
+                    if (PinNameNumberer.isTemplate(rawPinName)) {
+                        pinDefinition.templateName = rawPinName;
+                    }
+                    pins.push(pinDefinition);
                 }
             });
+
+            /* Clone so a shared graphic keeps separate labels per
+               component/unit; graphics without "{}" pins stay as is. */
+            if (overrides.size > 0) {
+                display = display.clone();
+                display.pinNameOverrides = overrides;
+            }
         } else {
             // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- pins may be absent; extractPinDefintion tolerates undefined at runtime
-            pins = this.extractPinDefintion(properties.get('pins')!, lastNumericPinId);
+            pins = this.extractPinDefintion(properties.get('pins')!, lastNumericPinId,
+                numberer);
         }
 
         return {
@@ -546,11 +577,15 @@ export class ParserVisitor extends BaseVisitor {
         typeProp: string | null): [string, ComponentUnitDefinition][] {
 
         let lastNumericPinId = 0;
+
+        // One numberer per component, so numbering continues across units
+        const numberer = new PinNameNumberer();
         
         const unitsProperties: [string, ComponentUnitDefinition][] = [];
         for (const [key, value] of properties) {
             if (key.split(':')[0] === 'unit') {
-                const unitDef = this.extractComponentUnitDefinition(value, typeProp, lastNumericPinId);
+                const unitDef = this.extractComponentUnitDefinition(value, typeProp,
+                    lastNumericPinId, numberer);
 
                 // Find the largest value for pinId
                 unitDef.pins.forEach(pin => {
@@ -568,10 +603,43 @@ export class ParserVisitor extends BaseVisitor {
         // properties to extract the unit definition
         if (unitsProperties.length === 0) {
             unitsProperties.push(['unit',
-                this.extractComponentUnitDefinition(properties, typeProp)]);
+                this.extractComponentUnitDefinition(properties, typeProp, 0,
+                    numberer)]);
         }
 
+        this.checkGeneratedPinNameCollisions(unitsProperties);
+
         return unitsProperties;
+    }
+
+    /* Errors if a name generated from "{}" equals another pin's name,
+       alt name or string pin id in the same component. */
+    private checkGeneratedPinNameCollisions(
+        unitsProperties: [string, ComponentUnitDefinition][]): void {
+
+        const allPins = unitsProperties.flatMap(([, unitDef]) => unitDef.pins);
+
+        for (const pin of allPins) {
+            if (pin.templateName === null) {
+                continue;
+            }
+
+            for (const other of allPins) {
+                // A pin whose generated name equals its own id is harmless
+                if (other === pin) {
+                    continue;
+                }
+
+                const collides = other.name === pin.name
+                    || other.altNames.some(alt => typeof alt === 'string' && alt === pin.name)
+                    || (other.id.getType() === PinIdType.Str && other.id.getValue() === pin.name);
+
+                if (collides) {
+                    throw new RuntimeExecutionError(
+                        `Pin name '${pin.name}' generated from '${pin.templateName}' is already used by pin ${other.id.toString()}`);
+                }
+            }
+        }
     }
 
     // Creates a validator for the component property definition.
@@ -579,6 +647,9 @@ export class ParserVisitor extends BaseVisitor {
         const definedPinIds: number[] = [];     // Store pin IDs defined
         const definedPinNames: string[] = [];   // Store pin names defined
         const pinNamesIdMap = new Map<string, PinId>();
+
+        // Separate from the runtime numberer; both walk `pins:` in source order
+        const numberer = new PinNameNumberer();
 
         const arrangedPinIds: number[] = []; //Store pin IDs defined in arrange props
 
@@ -751,18 +822,24 @@ export class ParserVisitor extends BaseVisitor {
 
                         const idName = path[1][1];  // The property key token
                         definedPinIds.push(idName);
-                        let pinName = '';
 
                         if (Array.isArray(value) && value.length === 2) {
-                            // Pin type is defined as the first item 
+                            // Pin type is defined as the second item
                             const [, pinType] = value;
-                            pinName = value[0];
                             if (pinType instanceof UndeclaredReference) {
                                 throw new RuntimeExecutionError(`Invalid pin type: ${pinType.reference.name}`, ctx);
                             }
-                        } else {
-                            pinName = value;
-                            definedPinNames.push(value);
+                        }
+
+                        // Expand once per pin so the counter stays in step
+                        const rawPinName = Array.isArray(value) ? value[0] : value;
+                        let pinName = rawPinName;
+                        if (typeof rawPinName === 'string') {
+                            try {
+                                pinName = numberer.expand(rawPinName);
+                            } catch (err) {
+                                throw new RuntimeExecutionError((err as Error).message, ctx);
+                            }
                         }
 
                         definedPinNames.push(pinName);
@@ -1323,8 +1400,17 @@ export class ParserVisitor extends BaseVisitor {
             modulePorts, nameToPinId
         );
 
-        const unitProperties = this.extractComponentUnitProperties(properties, 
-            ComponentTypes.module);
+        let unitProperties: [string, ComponentUnitDefinition][] = [];
+        try {
+            unitProperties = this.extractComponentUnitProperties(properties,
+                ComponentTypes.module);
+        } catch (err) {
+            // Only add context to errors that have none
+            if (err instanceof RuntimeExecutionError && err.startToken === undefined) {
+                this.throwWithContext(ctx, err);
+            }
+            throw err;
+        }
 
         const firstUnitDef = unitProperties[0][1];
         firstUnitDef.pins = tmpPorts;
@@ -3275,7 +3361,8 @@ export class ParserVisitor extends BaseVisitor {
     /** Parses the pin defintion from the `pins` property */
     private extractPinDefintion(
         pinData: NumericValue | PropertyMap,
-        lastNumericPinId = 0,
+        lastNumericPinId: number,
+        numberer: PinNameNumberer,
     ): PinDefinition[] {
         const pins: PinDefinition[] = [];
 
@@ -3325,17 +3412,25 @@ export class ParserVisitor extends BaseVisitor {
                 pinName = pinDef;
             }
 
+            // Expand "{}" in the primary name only
+            const rawPinName = pinName;
+            if (typeof rawPinName === 'string') {
+                pinName = numberer.expand(rawPinName);
+            }
+
             this.log('pins', pinId, pinIdType, pinName, pinType, altPinNames);
 
-            pins.push(
-                new PinDefinition(
-                    pinId,
-                    pinIdType,
-                    pinName,
-                    pinType,
-                    altPinNames,
-                ),
+            const pinDefinition = new PinDefinition(
+                pinId,
+                pinIdType,
+                pinName,
+                pinType,
+                altPinNames,
             );
+            if (PinNameNumberer.isTemplate(rawPinName)) {
+                pinDefinition.templateName = rawPinName;
+            }
+            pins.push(pinDefinition);
         }
 
         return pins;

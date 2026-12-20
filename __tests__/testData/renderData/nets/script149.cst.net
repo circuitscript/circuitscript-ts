@@ -1,0 +1,8 @@
+/3V3 | COMP-1-U1 | 5
+/3V3 | COMP-2-U2 | 2
+/3V3 | supply-0.net-0.COMP-1-3V3 | 1
+/3V3 | supply-0.net-0.COMP-1-3V3:0 | 1
+/3V3 | supply-0.net-0.COMP-1-3V3:1 | 1
+/GND | COMP-1-U1 | 3
+/GND | dgnd-0.COMP-1-GND | 1
+/GND | dgnd-0.COMP-1-GND:0 | 1
