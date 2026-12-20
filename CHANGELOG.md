@@ -1,6 +1,100 @@
 # Changelog
 
-## [v0.14.0](https://github.com/circuitscript/circuitscript-ts/compare/v0.13.1...v0.14.0)
+## [v0.14.1](https://github.com/circuitscript/circuitscript-ts/compare/v0.14.0...v0.14.1)
+
+[5146a06](https://github.com/circuitscript/circuitscript-ts/commit/5146a06d5af9979f87244ac9addec2a55308a980)Fix defined(), compound assignment and array item properties
+- 
+- defined() returned true only for references, numbers and strings, and
+- returned false for any error raised while evaluating its argument. It now
+- returns true for every value that resolves, including null and false, and
+- returns false only when a name, property or function in its own argument
+- does not exist. Other errors, and errors raised inside a called function,
+- are reported as usual. Missing references throw UndefinedReferenceError,
+- which is still reported as a ParseError.
+- 
+- - Resolve the property of an array item from the item, so that
+- `items[0].value` can be read and assigned
+- - Support array items, nested properties, strings and arrays in compound
+- assignment; `+=` now shares its implementation with `+`
+- - Raise an error for compound assignment on null or undefined values
+- - Adding a tolerance returns a new number and leaves the original
+- unchanged
+- - Raise "Name not found" or "Function not found" when reading from or
+- calling a missing value, including missing library members
+
+[cab5717](https://github.com/circuitscript/circuitscript-ts/commit/cab5717e6b7b03d9aa84e2fc5fd1d35fc18f57f9)Restrict copy to net components and make ports a net subtype
+- 
+- `copy: true` links the default pin of each copy to the original's net, so
+- using it on a physical component silently joined nets. It is now only
+- applied to components with type "net". On other types it is ignored and a
+- `copy-ignored` warning points at the property.
+- 
+- - port() is now type "net" with subtype "port", so it can still be copied.
+- `type: "port"` is rejected with an error that gives the replacement
+- - a port's name does not name a net, otherwise the same port would be
+- joined across instances of a module
+- - ports no longer get a refdes or appear in the BOM, so connectors in
+- designs with ports may be renumbered
+- - replace ComponentTypes.port with NetSubtypes.port
+- - `copy: 0` is treated as false
+- - add testPorts.ts and copy-ignored warning tests, and update the ERC,
+- annotation and SVG fixtures
+
+[a48cb21](https://github.com/circuitscript/circuitscript-ts/commit/a48cb2163a80d5d987e884f1b501acd171c781e2)Stop execution on syntax errors and shorten their messages
+- 
+- A script with lexer or parser errors is no longer executed, so it cannot
+- run on ANTLR's repaired version of the code or report follow-on errors.
+- The same applies to imported files.
+- 
+- Errors that ANTLR repairs itself (an extra or missing token) are now
+- returned in the render errors instead of only being logged.
+- 
+- The "expecting {...}" list of possible tokens is dropped from messages.
+- Hints with a single expected token are kept.
+
+[bf81f3d](https://github.com/circuitscript/circuitscript-ts/commit/bf81f3d8112b2c59180095164870e48988f02ced)Fix misleading runtime errors
+- 
+- - Errors inside a function report the line that failed instead of the line
+- of the outer call. Errors from an imported file still point at the call,
+- since their own position does not exist in the calling file
+- - `at point` and `to point` outside a `point:` block raise "Missing point
+- name" instead of a raw TypeError
+- - Reading an array or string index that is out of range raises "No item at
+- index 5: a[5] (length 2)" instead of giving undefined. This also applies to
+- conditions such as `if a[5]:`, which counted as false before
+- 
+- defined(a[5]) is still false, and assigning to a new index still works.
+
+[f905ef6](https://github.com/circuitscript/circuitscript-ts/commit/f905ef6f8aef703ef32d845939174daa803c2aae)Validate an arrange side with a single pin name
+- 
+- A side with one string entry, such as `left: "VDD"`, was not checked, so an
+- unknown name only gave a warning at runtime. It now raises "Could not find
+- pin", as sides with several entries and single numbers already do.
+- 
+- A single alt name, a quoted number, or a name in an `arrange:` written before
+- `pins:` now raises this error too, as it does in a list.
+
+[cd0df2c](https://github.com/circuitscript/circuitscript-ts/commit/cd0df2c812dbafdb5e9add37b20889e20bca7a9a)Raise a ParseError for a non-numeric index
+- 
+- Reading or assigning an index that is not a number, such as a["x"], threw
+- a raw TypeError with no position. It now raises "Index must be a number"
+- at the position of the index. This also applies inside defined() and when
+- a property, call or second index follows, as in a["x"].value.
+- 
+- Indexes from enumerate() are plain numbers and failed with the same
+- TypeError. They can now be used to read and assign array items.
+
+[828fcc7](https://github.com/circuitscript/circuitscript-ts/commit/828fcc71656809665302ec3919566c18cffcdcdc)Warn when a namespace refdes comment is invalid
+- 
+- The #= comment on an @ call must start with an underscore. Any other name,
+- such as `@ load() #= U5`, was ignored without a message and the call got an
+- automatic prefix that -u and -j do not save.
+- 
+- A component-namespace-annotation-invalid warning now names the comment and
+- the prefix used instead, at the position of the comment. An empty comment is
+- reported too. Prefix assignment is unchanged.
+
+## [v0.14.0](https://github.com/circuitscript/circuitscript-ts/compare/v0.13.1...v0.14.0) - 2026-12-20
 
 [4128a8b](https://github.com/circuitscript/circuitscript-ts/commit/4128a8b69d062363ae4f7ef96c937b05151aa05b)Collect pipeline warnings in a WarnLogger and return them from renderScript
 - 
