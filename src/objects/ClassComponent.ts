@@ -276,8 +276,8 @@ export class ClassComponent {
         return this.typeProp === ComponentTypes.graphic && this.subtype === GraphicSubtypes.noConnect;
     }
     
-    /** If true, then this component is copied upon reference. 
-     * Used for nets, supply, gnd, labels */
+    /** If true, then this component is copied upon reference. Only set for
+     * net type components (nets, supply, gnd, labels, ports) */
     copyProp = false;
 
     /** Assigned refdes that is set for the component during the annotation step. 
@@ -326,7 +326,13 @@ export class ClassComponent {
     // For Kicad output generation, if true, indicates that this 
     // component is a kicad label.
     get isNetLabel(): boolean {
-        return this.typeProp === ComponentTypes.net && this.subtype === NetSubtypes.label;
+        return this.typeProp === ComponentTypes.net 
+            && this.subtype === NetSubtypes.label;
+    }
+
+    get isPort(): boolean {
+        return this.typeProp === ComponentTypes.net 
+            && this.subtype === NetSubtypes.port;
     }
 
     // Store simulation properties

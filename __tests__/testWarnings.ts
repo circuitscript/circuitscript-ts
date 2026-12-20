@@ -228,6 +228,54 @@ describe('pipeline warnings', () => {
             expect(found.length).toBeGreaterThan(0);
             found.forEach(w => expect(w.stage).toEqual(WarningStage.Execution));
         });
+
+        test('copy-ignored points at the copy property and the component is not copied', async () => {
+            const { visitor } = await runScript(
+                readFileSync(`${warningsPath}copyIgnored.cst`, { encoding: 'utf8' }));
+            const copies = [...visitor.dumpInstances().values()]
+                .filter(i => i.typeProp === null && i._copyFrom !== null);
+            expect(copies).toHaveLength(0);
+
+            const result = await render(`${warningsPath}copyIgnored.cst`);
+            const found = byCode(result.warnings, WarningCode.CopyIgnored);
+            expect(found).toHaveLength(1);
+            expect(found[0].stage).toEqual(WarningStage.Execution);
+            expect(found[0].message).toContain("'copy' is only supported for components with type \"net\"");
+            expect(found[0].position!.line).toBe(5);
+            expect(found[0].fileName).toContain('copyIgnored.cst');
+        });
+
+        test.each([
+            ['no type', '', 'true', 1],
+            ['graphic', 'type: "graphic"', 'true', 1],
+            ['numeric value', 'type: "res"', '1', 1],
+            ['copy: false', 'type: "res"', 'false', 0],
+            ['copy: 0', 'type: "res"', '0', 0],
+            ['net', 'type: "net"', 'true', 0],
+            ['net label', 'type: "net"\n    subtype: "label"', 'true', 0],
+            ['net port', 'type: "net"\n    subtype: "port"', 'true', 0],
+        ])('copy-ignored: %s', async (_name, typeLine, copy, count) => {
+            const script = `c = create component:
+    pins: 1
+    copy: ${copy}
+    ${typeLine}
+    params:
+        net_name: "N"
+
+at c
+wire right 100
+add c
+`;
+            const { visitor } = await runScript(script);
+            expect(byCode(visitor.warnLogger.finalize(), WarningCode.CopyIgnored)).toHaveLength(count);
+            const copies = [...visitor.dumpInstances().values()].filter(i => i._copyFrom !== null);
+            expect(copies).toHaveLength(typeLine.includes('"net"') ? 2 : 0);
+        });
+
+        test('copy-ignored is not raised by std components', async () => {
+            const result = await render(`${renderPath}script84.cst`);
+            expect(byCode(result.warnings, WarningCode.CopyIgnored)).toHaveLength(0);
+        });
     });
 
     test('BOM warnings', async () => {

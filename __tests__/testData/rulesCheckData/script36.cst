@@ -1,7 +1,10 @@
 drv = create component:
     pins:
         1: "1", "out"
+    type: "net"
     copy: true
+    params:
+        net_name: "DRV"
 
 recv = create component:
     pins:
@@ -14,3 +17,12 @@ to recv
 at drv
 wire down 100 right 100
 to recv pin 1
+
+
+load = create component:
+    pins:
+        1: "1", "passive"
+
+at recv pin 1
+wire right 100
+to load pin 1

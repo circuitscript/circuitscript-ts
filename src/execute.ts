@@ -355,7 +355,9 @@ export class ExecutionContext {
             paramsMap.set(param.paramName, param.paramValue);
         });
         
-        if (component.typeProp === ComponentTypes.net) {
+        /* A port's name identifies a module pin, not a net. Naming a net after
+         * it would join the same port across instances of a module. */
+        if (component.typeProp === ComponentTypes.net && !component.isPort) {
             // If the net name is not defined, then generate a unique net name
             const netName = (paramsMap.get(ParamKeys.net_name) as string | undefined) ?? this.getUniqueNetName();
 
@@ -958,7 +960,7 @@ export class ExecutionContext {
 
     private applyComponentPlaceDefault(component: ClassComponent): void { 
         const skipTypes: string[] = [
-            ComponentTypes.net, ComponentTypes.graphic, ComponentTypes.port
+            ComponentTypes.net, ComponentTypes.graphic
         ];
 
         if (!this.scope.lastPlaceDefault

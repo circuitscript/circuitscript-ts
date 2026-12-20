@@ -45,6 +45,7 @@ export enum WarningCode {
     FrameUnknownProperty = 'frame-unknown-property',
     ComponentNamespaceAnnotationIgnored = 'component-namespace-annotation-ignored',
     FunctionRedefined = 'function-redefined',
+    CopyIgnored = 'copy-ignored',
     PartConditionUnsupportedKey = 'part-condition-unsupported-key',
     // annotation
     RefdesPlaceholderNotIndexed = 'refdes-placeholder-not-indexed',

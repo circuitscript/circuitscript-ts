@@ -44,7 +44,6 @@ export function isPhysicalPin(component: ClassComponent, pin: PinId): boolean {
     switch (component.typeProp) {
         case ComponentTypes.net:
         case ComponentTypes.bus:
-        case ComponentTypes.port:
         case ComponentTypes.module:
         case ComponentTypes.graphic:
             return false;

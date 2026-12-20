@@ -5,7 +5,10 @@ drv1 = create component:
 drv2 = create component:
     pins:
         1: "1", "out"
+    type: "net"
     copy: true
+    params:
+        net_name: "DRV2"
 
 recv = create component:
     pins:

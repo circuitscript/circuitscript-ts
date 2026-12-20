@@ -1,0 +1,15 @@
+from "std" import *
+
+j = create component:
+    pins: 2
+    copy: true
+
+at supply("5V")
+wire down 100
+add res(10k)
+wire down 100
+add j pin 1
+
+at j pin 2
+wire down 100
+add dgnd()

@@ -90,7 +90,7 @@ import { AnyReference, CFunctionOptions, CallableParameter, ComplexType, Compone
     CtxReference, DeclaredReference, Direction, FunctionDefinedParameter, 
     ParseSymbolType, 
     UndeclaredReference } from './objects/types.js';
-import { BusMainPinName, ColorScheme, ComponentTypes, Defaults, ValidSubtypes, Delimiter1, FrameType, GlobalDocumentName,
+import { BusMainPinName, ColorScheme, ComponentTypes, Defaults, ValidSubtypes, Delimiter1, FrameType, GlobalDocumentName, NetSubtypes,
     ModuleContainsKeyword, NoNetText, ParamKeys, RefdesFileSuffix, ReferenceTypes, SymbolPinSide,
     ValidPinSides,
     WireAutoDirection,
@@ -407,7 +407,8 @@ export class ParserVisitor extends BaseVisitor {
         }
 
         const typeProp = properties.get('type') ?? null;
-        const copy = properties.get('copy') ?? false;
+        const copy = this.resolveCopyProperty(ctxPropertiesBlock, typeProp,
+            properties.get('copy'));
 
         let unitDefinitions: [string, ComponentUnitDefinition][] = [];
         try {
@@ -463,6 +464,29 @@ export class ParserVisitor extends BaseVisitor {
         } catch (error) {
             this.throwWithContext(ctx, (error as BaseError).message)
         }
+    }
+
+    /** Only net components may be copied, since a copy shares the net of the
+     * original. For other types, `copy` is ignored with a warning. */
+    private resolveCopyProperty(ctx: Properties_blockContext,
+        typeProp: string | null, value: unknown): boolean {
+
+        const copy = value instanceof NumericValue
+            ? value.toNumber() !== 0
+            : value === true;
+
+        if (!copy || typeProp === ComponentTypes.net) {
+            return copy;
+        }
+
+        const ctxCopy = ctx.property_expr().find(item =>
+            item.property_key_expr().some(key => key.getText() === 'copy'));
+
+        this.warnLogger.add(WarningStage.Execution, WarningCode.CopyIgnored,
+            `'copy' is only supported for components with type "net" and will be ignored`,
+            { ctx: ctxCopy ?? ctx, fileName: this.getCurrentFile() ?? undefined });
+
+        return false;
     }
 
     private validateSubtype(ctx: ParserRuleContext, typeProp: string,
@@ -685,6 +709,10 @@ export class ParserVisitor extends BaseVisitor {
                     case 'type':
                     case 'subtype':
                         this.validateString(value, ctx);
+                        if (keyName === 'type' && value === NetSubtypes.port) {
+                            throw new RuntimeExecutionError(
+                                `type: "port" was replaced by type: "net" with subtype: "port"`, ctx);
+                        }
                         break;
                     case 'is_label':
                         throw new RuntimeExecutionError(
@@ -2102,7 +2130,8 @@ export class ParserVisitor extends BaseVisitor {
         moduleComponent.modulePinIdToPortMap = pinIdToPortMap;
 
         for (const [, component] of executionContext.scope.instances) {
-            if (component._copyID !== null && component.typeProp === ComponentTypes.port) {
+            // Skip ports that were created but never placed
+            if (component.isPort && component.getFirstCtxReference(true) !== null) {
                 // Link sub-circuit ports to module pin
 
                 // Get the port name, which is the net name
@@ -3598,12 +3627,10 @@ export class ParserVisitor extends BaseVisitor {
 
         for (const [, instance] of instances) {
             // Net and graphic components are skipped as they do not need
-            // to be annotated. Also skip components that have copies, because
-            // this is not possible for physical components.
+            // to be annotated.
             if (instance.typeProp === ComponentTypes.net
                 || instance.typeProp === ComponentTypes.graphic
                 || instance.typeProp === ComponentTypes.bus
-                || instance.copyProp === true
             ) {
                 continue;
             }

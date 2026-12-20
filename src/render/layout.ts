@@ -139,7 +139,8 @@ export class LayoutEngine {
  
         // Apply the net class parameter to load default parameters for the net.
         const tmpComponents = new Set<ClassComponent>(nets.map(([component, ,]) => component));
-        const originalNetComponents = Array.from(tmpComponents).filter(item => item.typeProp === ComponentTypes.net);
+        const originalNetComponents = Array.from(tmpComponents).filter(item =>
+            item.typeProp === ComponentTypes.net && !item.isPort);
 
         originalNetComponents.forEach(netComponent => {
             if (netComponent.hasParam("class")) {

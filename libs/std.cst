@@ -99,7 +99,8 @@ def port(value, port_type="input"):
             label: params.value, 0, 0, name="value", font_size=40, \
                 anchor="left", vanchor="center", port_type=port_type
             pin: 1, "1", "io", 0, 0, 0, 0, pin_only=true
-        type: "port"
+        type: "net"
+        subtype: "port"
         params:
             net_name: value
             value: value

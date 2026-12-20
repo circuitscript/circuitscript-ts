@@ -1,7 +1,7 @@
 [
     {
         "start": {
-            "line": 5,
+            "line": 1,
             "column": 0
         },
         "filePath": "__tests__/testData/rulesCheckData/script37.cst",

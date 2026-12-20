@@ -186,15 +186,11 @@ export const DarkColorScheme = {
 
 
 export enum ComponentTypes {
-    /** For net related components (power supplies, gnd, labels) */
+    /** For net related components (power supplies, gnd, labels, ports) */
     net = 'net',
 
     /** For components that are purely graphical (sheet frames, text) */
     graphic = 'graphic',
-
-    /** Ports are used to connect different circuits together across 
-     *  module boundaries. */
-    port = 'port',
 
     /** Component is a module and contains an internal circuit */
     module = 'module',
@@ -206,6 +202,10 @@ export enum ComponentTypes {
 
 export enum NetSubtypes {
     label = 'label',
+
+    /** Ports are used to connect different circuits together across
+     *  module boundaries. */
+    port = 'port',
 }
 
 export enum GraphicSubtypes {

@@ -940,7 +940,7 @@ add lib1.my_resistor()
         expect(output).toMatch(/^add lib1\.my_resistor\(\) #= R1$/m);
     });
 
-    test('copy: true component with physical type: original skipped, clones annotated', async () => {
+    test('copy: true on a physical component is ignored: one instance, one refdes', async () => {
         const script = `import "lib1"
 def copy_res():
     return create component:
@@ -951,20 +951,17 @@ def copy_res():
 tmp = copy_res()
 at tmp pin 1
 wire right 50
-add tmp
-wire right 50
 add lib1.my_resistor()
+wire right 50
+to tmp pin 2
 `;
         const { visitor, output } = await annotate(script);
-        // The original (copyProp true) is skipped; each use clones it and the
-        // clones (copyProp false) are annotated like normal components.
-        const originals = [...visitor.dumpInstances().values()].filter(i => i.copyProp === true);
-        expect(originals.length).toBe(1);
-        expect(originals[0].assignedRefDes).toBeNull();
-        expect(refdesList(visitor)).toEqual(['R1', 'R2', 'R3']);
+        const instances = [...visitor.dumpInstances().values()].filter(i => i.typeProp === 'res');
+        expect(instances.length).toBe(2);
+        expect(instances.every(i => !i.copyProp && i._copyFrom === null)).toBe(true);
+        expect(refdesList(visitor)).toEqual(['R1', 'R2']);
         expect(output).toMatch(/^at tmp pin 1 #= R1$/m);
-        expect(output).toMatch(/^add tmp #= R2$/m);
-        expect(output).toMatch(/^add lib1\.my_resistor\(\) #= R3$/m);
+        expect(output).toMatch(/^add lib1\.my_resistor\(\) #= R2$/m);
     });
 });
 
