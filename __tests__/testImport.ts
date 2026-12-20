@@ -3,14 +3,14 @@
  * namespace and `from ... import` styles for the same library.
  */
 
-import { rmSync } from 'fs';
+import { existsSync, rmSync } from 'fs';
 import { CharStream, CommonTokenStream } from 'antlr4ng';
 import { MainLexer } from '../src/lexer.js';
 import { CircuitScriptParser } from '../src/antlr/CircuitScriptParser.js';
 import { ParserVisitor } from '../src/visitor.js';
 import { BaseVisitor, OnErrorHandler, ImportFileResult } from '../src/BaseVisitor.js';
 import { parseFileWithVisitor, CircuitscriptParserErrorListener } from '../src/parser.js';
-import { getTestEnvironment } from './helpers.js';
+import { getTestEnvironment, ThrownScriptError } from './helpers.js';
 
 const scriptPath = '__tests__/testData/importData/main.cst';
 
@@ -513,5 +513,53 @@ describe('mixed namespace and from imports', () => {
         expect(numberOf(visitor, 'x')).toBe(1);
         expect(numberOf(visitor, 'y')).toBe(1);
         expectReadFromCache(visitor);
+    });
+});
+
+describe('position of an error in an imported function', () => {
+    beforeEach(() => {
+        removeCacheDirs();
+    });
+
+    afterAll(() => {
+        removeCacheDirs();
+    });
+
+    const wrapScript = `import "error_lib"
+def wrap():
+    x = 1
+    return error_lib.broken()
+
+wrap()
+`;
+
+    // The position is the call in the main script, not the line in the library.
+    const cases: [string, string, number][] = [
+        ['namespace import', 'import "error_lib"\nerror_lib.broken()\n', 2],
+        ['wildcard import', 'from "error_lib" import *\nbroken()\n', 2],
+        ['call inside a function', wrapScript, 4],
+    ];
+
+    async function expectErrorLine(script: string, line: number, useCache: boolean): Promise<void> {
+        const { hasError, error } = await runImportScript(script, useCache);
+        expect(hasError).toBe(true);
+
+        const { message, startToken } = error as ThrownScriptError;
+        expect(message).toBe('Name not found: nope');
+        expect(startToken.line).toBe(line);
+    }
+
+    test.each(cases)('%s, without cache', async (_label, script, line) => {
+        await expectErrorLine(script, line, false);
+    });
+
+    test.each(cases)('%s, with cache', async (_label, script, line) => {
+        // A failing run does not write the cache, so fill it first.
+        const { error } = await runImportScript(
+            'import "error_lib"\nx = error_lib.ok()\n', true);
+        expect(error).toBeNull();
+        expect(existsSync(cacheDirs[0])).toBe(true);
+
+        await expectErrorLine(script, line, true);
     });
 });

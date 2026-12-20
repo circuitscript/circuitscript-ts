@@ -1,0 +1,19 @@
+# Used by the error position tests in testImport.ts. The failing line has to
+# be further down than the last line of the main scripts in those tests.
+
+
+
+
+
+
+
+
+def inner():
+    return nope
+
+def broken():
+    x = 1
+    return inner()
+
+def ok():
+    return 1

@@ -509,8 +509,15 @@ export class BaseVisitor extends CircuitScriptParserVisitor<unknown> {
         let resultValue = currentReference;
 
         if (throwUndefined && !resultValue.found) {
-            this.throwWithContext(ctx, new UndefinedReferenceError(
-                'Name not found: ' + (resultValue.name ?? ctx.getText()), ctx));
+            const { rootValue, trailers } = resultValue;
+            const lastTrailer = trailers[0];
+            const isIndexRead = Array.isArray(lastTrailer)
+                && lastTrailer[0] === TrailerArrayIndex
+                && (Array.isArray(rootValue) || typeof rootValue === 'string');
+
+            this.throwWithContext(ctx, new UndefinedReferenceError(isIndexRead
+                ? `No item at index ${lastTrailer[1]}: ${ctx.getText()} (length ${rootValue.length})`
+                : 'Name not found: ' + (resultValue.name ?? ctx.getText()), ctx));
         }
 
         if (!keepReference) {
@@ -748,7 +755,7 @@ export class BaseVisitor extends CircuitScriptParserVisitor<unknown> {
 
                 const refType = this.resolveReferenceType(foundValue);
                 nextReference = new AnyReference({
-                    found: true,
+                    found: foundValue !== undefined,
                     type: refType,
                     value: foundValue,
                     trailers: [[TrailerArrayIndex, arrayIndexValue]],

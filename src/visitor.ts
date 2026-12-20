@@ -245,7 +245,13 @@ export class ParserVisitor extends BaseVisitor {
         let componentPin: ComponentPin | null = null;
 
         if (ctx.Point()) {
-            const [component, pin,] = this.getExecutor().getPointBlockLocation();
+            const location = this.getExecutor().getPointBlockLocation();
+            if (location === null) {
+                this.throwWithContext(ctx, "Missing point name: 'point' without a name "
+                    + "can only be used inside a 'point:' block");
+                return;
+            }
+            const [component, pin,] = location;
             componentPin = [component, pin];
 
         } else if (ctxDataExprWithAssigment) {

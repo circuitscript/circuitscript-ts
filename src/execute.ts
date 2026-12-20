@@ -1289,7 +1289,7 @@ export class ExecutionContext {
         this.tmpPointId += 1;
     }
 
-    getPointBlockLocation(): [component: ClassComponent, pin: number, wireId: number] {
+    getPointBlockLocation(): [component: ClassComponent, pin: number, wireId: number] | null {
         // Returns the position at the nearest `point:` block, searches within
         // previous block stacks
         this.log('get block point');

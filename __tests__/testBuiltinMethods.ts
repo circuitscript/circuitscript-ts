@@ -417,7 +417,7 @@ print(str(x) == str(y))`, ['true']],
             ['items += 1', "Invalid operands for '+'"],
             ['items -= [1]', "Invalid operands for '-='"],
             ['items *= 2', "Invalid operands for '*='"],
-            ['part.value += items[9]', 'Undefined value: items[9]'],
+            ['part.value += items[9]', 'No item at index 9: items[9]'],
         ])('raises: %s', async (script, expected) => {
             expect(await runScriptExpectError(`${setup}${script}\n`)).toContain(expected);
         });

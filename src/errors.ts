@@ -67,8 +67,15 @@ export function throwWithContext(context: ParserRuleContext, messageOrError: str
         || messageOrError instanceof ScenarioRuntimeError
         || messageOrError instanceof RuntimeExecutionError) {
         
-        messageOrError.startToken = context.start;
-        messageOrError.endToken = context.stop;
+        /*
+         * Keep the innermost position. An error from an imported file moves to
+         * the call, as its own position does not exist in the calling file.
+         */
+        const { startToken } = messageOrError;
+        if (!startToken || startToken.inputStream !== context.start?.inputStream) {
+            messageOrError.startToken = context.start;
+            messageOrError.endToken = context.stop;
+        }
         throw messageOrError;
     }
     const message = messageOrError instanceof BaseError ? messageOrError.message : messageOrError;
