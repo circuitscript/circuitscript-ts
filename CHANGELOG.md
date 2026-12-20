@@ -1,6 +1,394 @@
 # Changelog
 
-## [v0.13.1](https://github.com/circuitscript/circuitscript-ts/compare/v0.13.0...v0.13.1)
+## [v0.14.0](https://github.com/circuitscript/circuitscript-ts/compare/v0.13.1...v0.14.0)
+
+[4128a8b](https://github.com/circuitscript/circuitscript-ts/commit/4128a8b69d062363ae4f7ef96c937b05151aa05b)Collect pipeline warnings in a WarnLogger and return them from renderScript
+- 
+- Warnings were scattered across console.log calls, visitor.warnings and
+- LayoutEngine.layoutWarnings. They now go through one WarnLogger shared by
+- the visitor, execution contexts, annotater, layout, nodal analysis, BOM and
+- export handlers. Each entry has a stage, a stable WarningCode, a message,
+- an optional position and JSON-safe metadata.
+- 
+- - renderScript returns `warnings` (sorted by stage, deduplicated, ctx
+- replaced by position); RenderError carries them when a stage fails
+- - the CLI prints them grouped by stage via printWarnings, and sends error
+- output to stderr
+- - unplaced-pin warnings are collected after annotation so they use the
+- final refdes, and are reported once per unit
+- - reserve-failed refdes warnings are rewritten once the final refdes is
+- known
+- - new warnings: unknown part-condition key, BOM missing values and
+- unplaced items, missing footprint on netlist export
+- - remove ExecutionWarning, utils.printWarnings and the annotater's own
+- warning list
+- - add testWarnings.ts and warningsData fixtures
+
+[aabc69a](https://github.com/circuitscript/circuitscript-ts/commit/aabc69aa3ad632e4bb1d0966a3ef8e03268afe03)Reduce the size of the HTML viewer output
+- 
+- Encode the embedded component data compactly: shorten property names,
+- replace net entries with stubs, drop graphic entries and unneeded params,
+- and intern source paths relative to the project directory. Files outside
+- the project are reduced to their file name.
+- 
+- Remove svg.js attributes and identity transforms from the interactive SVG,
+- move repeated text attributes into CSS classes for .html output, and
+- minify the viewer bundle.
+- 
+- Move generateHtmlOutput into src/render/html.
+
+[fb47ab5](https://github.com/circuitscript/circuitscript-ts/commit/fb47ab5632e5514d829579a7bb73b564dfd7e4d0)Track import handling per scope binding instead of per library
+- 
+- Move import handling and specific imports from ImportedLibrary into a
+- per-scope LibraryBinding, so the same library can be imported
+- differently in different scopes. Rename the handling modes to
+- NamespaceImport, SpecificImport and WildCardImport.
+- 
+- Bindings are keyed by the file's basename and the latest import
+- statement owns the name. A namespace import now takes the name from
+- another library with the same basename, and a `from` import hides a
+- namespace of the same name, instead of raising a mixed-import error.
+- Accessing an attribute on a function reference is reported as an error.
+- 
+- Add import tests with new fixtures and update cache, parse and
+- validate tests.
+
+[4183188](https://github.com/circuitscript/circuitscript-ts/commit/4183188381a4e4689f6d623052e1f21fe9b677bb)Auto-number pin names with a {} placeholder
+- 
+- A {} in a pin name is replaced by a running number, so repeated
+- supply pins no longer need hand-written suffixes:
+- 
+- pins:
+- 1, 5, 9: "VDD_{}", "power_input"   # VDD_1, VDD_2, VDD_3
+- 
+- Each component keeps one counter per template string. It starts at 1,
+- follows pin definition order and continues across unit: blocks. This
+- works for pins: entries and for hpin/vpin names in a display: graphic;
+- graphic labels and KiCad export show the numbered name.
+- 
+- - references use the final name; the base name ("VDD") does not resolve
+- - more than one {} in a name is an error
+- - a generated name that matches another pin's name, alt name or string
+- pin id is an error, reported with the source location
+- - the arrange validator checks against the numbered names; it also no
+- longer records duplicate or array-valued pin names
+- - a display graphic shared by several components is cloned per unit so
+- each keeps its own labels
+- - # and * stay literal, so names like CS# are unaffected
+- 
+- Add testPinNameTemplate.ts, render test script147 and a documentation
+- section.
+
+[c7e2fb2](https://github.com/circuitscript/circuitscript-ts/commit/c7e2fb224f818009bd5d9da347bdf3ed6840a52d)Add refdes and MPN label placement params for arrange components
+- 
+- Add refdes_offsetx/y, refdes_anchor, refdes_angle and the matching mpn_*
+- params, which move, align and rotate the two labels of SymbolCustom.
+- Angles must be multiples of 90.
+- 
+- In the KiCad export, the MPN of these components is now a visible MPN
+- field at the label position instead of a text object. Field justification
+- is stored untransformed, which corrects labels on rotated and flipped
+- components. The placement params are not exported as properties or shown
+- in the HTML inspector.
+
+[9b749ac](https://github.com/circuitscript/circuitscript-ts/commit/9b749ac7509a561f24d36372c4264fa921afbf07)Resolve names through lexical scope chain with a separate built-in context
+- 
+- Builtin functions and the global document variable now live in a dedicated
+- built-in ExecutionContext. Each context carries a scopeParentContext, and
+- resolveVariable walks that chain instead of the execution stack, so
+- functions see their defining scope rather than their caller's. Library
+- imports resolve against the built-in context only.
+- 
+- - Reading an undefined name now raises "Name not found" (assignment LHS
+- is exempt)
+- - Add getBuiltInVariable() and use it for document lookups in pipeline,
+- ngspice export, erc_set/erc_get and tests
+- - handleEnterContext/enterNewChildContext take a params object
+- - Scenario functions are linked into the built-in context
+- - Module `contains` access and missing-contains errors report source
+- context; symbol drawing defaults refdes to '?A'
+- - script127 passes v5/gnd into sheetB explicitly, since callers' names
+- are no longer visible
+
+[5695b46](https://github.com/circuitscript/circuitscript-ts/commit/5695b4667e5f6ca1c4e27702190bd73e9c655558)Treat names assigned in a function body as local to that function
+- 
+- As in Python, a name assigned anywhere in a function body no longer falls
+- back to an enclosing variable while it is unassigned; reading it raises
+- "Name not found". This covers plain assignments and loop variables.
+- 
+- Locals are collected when the function is defined, by running
+- SymbolValidatorVisitor over the body in a local-assignment-only mode that
+- skips nested function definitions. They are stored on CFunctionEntry and
+- copied to the scope of each call, where resolveVariable stops at a name
+- listed as local instead of walking to the parent context.
+- 
+- - `a.b = v` and `a[i] = v` modify `a` and do not make it a local; they
+- raise "Name not found" if `a` does not resolve
+- - Unresolved references now carry their trailers
+- - Add testLocalVariables.ts
+
+[76884b1](https://github.com/circuitscript/circuitscript-ts/commit/76884b11dfe9c6ef5c40a45d77d00084b5f71c46)De-duplicate imports by resolved file path
+- 
+- Imports that reach the same file through different spellings ("lib",
+- "./lib", "lib.cst") or from nested imports now load the file once.
+- Each additional spelling binds the existing library to its name.
+- 
+- - Resolve import candidates relative to the importing file, then the
+- default libs directory, shared by the resolver and the visitor
+- - Strip a trailing .cst from the binding name and namespace
+- - Record each scope's own import statements for the cache IR and bump
+- the cache schema to 4
+- - Cache and pipeline iterate libraries per resolved file instead of per
+- scope binding
+- - Validator binds the namespace name for namespace imports
+- - Add import de-duplication tests and namespace validation tests
+
+[e63e620](https://github.com/circuitscript/circuitscript-ts/commit/e63e620476d88b039a3f033d58c1bc3d986fd698)Warn on clashing refdes placeholders instead of erroring
+- 
+- A placeholder reused at a second site, or clashing with an explicit
+- refdes, now produces a warning and the later site gets a fresh refdes.
+- Track base refdes per context in ComponentAnnotater, drop the unused
+- getIndexedFlatRefdes, make internal members private, and document the
+- base/placeholder/indexed refdes terms.
+
+[4476644](https://github.com/circuitscript/circuitscript-ts/commit/44766442e9592df2770ef92e9c4d8f53c9d62815)Skip unplaced resistors in nodal solve and add per-code warning handling
+- 
+- The nodal solver treats a resistor with place = false as an open
+- circuit: a 0R no longer merges its nets and a nonzero resistor adds no
+- conductance, in both the V2 and legacy matrix builders. resistance() and
+- resistance_net() follow, since they reuse the solve's matrix. Resistors
+- that only get place = false from a frame's place_default are not covered
+- yet, because that default is applied after scenarios run.
+- 
+- WarnLogger takes an options object with per-code handling (Report or
+- Silence), merged over DefaultWarningHandling. nodal-floating-nets is
+- silenced by default. A silenced warning is still returned from add() but
+- is not stored.
+- 
+- - add place = false tests to testNodalAnalysis.ts
+- - add WarnLogger handling tests and the nodalFloatingNets.cst fixture
+
+[c7f084b](https://github.com/circuitscript/circuitscript-ts/commit/c7f084b77e1833583924441c2e8a1b7621d4b893)Follow wires to find a bus's net label in KiCad export
+- 
+- Buses sharing a net through separate labels of the same name all
+- resolved to the first matching label, so their pin labels were placed
+- on one bus and the pins of the others were left unconnected. The export
+- now walks the drawn wires from the __BUS pin to the label it is wired
+- to. The wire to a bus pin label is also kept when the label itself is
+- dropped as a duplicate.
+- 
+- Connecting a net label to a bus without a name now throws "Bus name is
+- not defined". The visitor handles errors thrown as plain strings, so the
+- message is reported at the connecting line.
+- 
+- - add render test script146 with two buses on same-named labels
+- - add export test for per-bus pin labels and parse tests for unnamed
+- buses
+
+[33460a2](https://github.com/circuitscript/circuitscript-ts/commit/33460a2db2c57b85648e8a671d5d0889ed3c80cc)Give every sheet_Ax() revision and title parameters
+- 
+- sheet_A1() to sheet_A6() now take (revision = "V1", title = "Sheet
+- title") and pass them to sheet_generator, which uses them in its
+- params: block. These set the document-wide title block defaults, e.g.
+- document.sheet_type = sheet_A4("R2", title="Power board"). Per-sheet
+- ..revision and ..title still override them.
+- 
+- Previously only sheet_A6 accepted a revision, and it had no effect:
+- assigning tmp_sheet.revision on a graphic value does not reach its
+- params, so the title block always showed "Rev: V1".
+- 
+- - add script146 and render tests for defaults, per-sheet overrides and
+- every sheet size
+- - regenerate validation goldens for the changed std symbols
+
+[e3627e8](https://github.com/circuitscript/circuitscript-ts/commit/e3627e8b7dbc22e3cf6caf6ebc14faff908937d4)Apply frame place_default during execution instead of after it
+- 
+- place_default was applied by a pass over the finished sequence in the
+- pipeline, so scenarios and the nodal solver, which run during execution,
+- never saw it. The active default is now tracked on the execution scope:
+- set by ..place_default, saved and restored around frames, and inherited
+- by function calls. It is applied on a component's first at/to, skipping
+- nets, graphics, ports and components with an explicit place.
+- 
+- - remove applyFramePlaceDefaults and its pipeline/test calls
+- - add nodal and scenario tests for a resistor unplaced only by its
+- frame's place_default
+
+[61a06a3](https://github.com/circuitscript/circuitscript-ts/commit/61a06a35fa26667b9c74af05e2e1147b2a5b91fc)Reuse PDF grid columns with &lt;use&gt; elements
+- 
+- The PDF dot grid wrote every dot of every column into path data, split
+- into paths of at most 2000 dots. Columns with the same y range differ
+- only in x, so write the first as a path and each later one as a &lt;use&gt;
+- of it, offset with a translate transform. This keeps the PDF smaller
+- and removes the need for the dot cap.
+- 
+- Add tests for the grid conversion, update the expected PDF hash and add
+- the missing license header to the PDF render utils.
+
+[aa94e51](https://github.com/circuitscript/circuitscript-ts/commit/aa94e513bbe0de7b5ffd2ae12e938c2db36f83ad)Hide Reference and exclude graphics from BOM and board in KiCad export
+- 
+- KiCad draws the instance reference when a symbol has no Reference
+- property, so graphics and parts without a refdes label showed an
+- unwanted designator. The export now writes a hidden Reference, matching
+- the instance reference, for graphics and for any component whose refdes
+- label is missing or empty. Graphic components are also written with
+- in_bom and on_board set to no, in both lib_symbols and the placed symbol.
+- 
+- - set type "graphic" on std arrow_point(), so it no longer uses up a
+- connector refdes number; update the script84 goldens to match
+- - add V9 and V10 export tests for hidden and visible references
+
+[b866d56](https://github.com/circuitscript/circuitscript-ts/commit/b866d569f58b4e1a1f547e89d374881b1608c28f)Add behavior_set builtin to replace a component's behavior
+- 
+- behavior_set(component, behavior) replaces a component's behavior
+- after creation. It sets behaviorProp and removes any instance-level
+- behavior param, which would otherwise take precedence in evaluate().
+- It throws when called inside a scenario, including from a def or a
+- behavior: block, because components are shared across scenarios and
+- the change would leak into later ones.
+- 
+- behaviorProp and the createComponent behavior prop are now typed as
+- ComponentBehavior. ClassComponent gains removeParam().
+- 
+- - add scenario script10 with goldens for both replacement cases
+- - add error-path tests for argument count, argument types and calls
+- inside a scenario
+
+[9ca3417](https://github.com/circuitscript/circuitscript-ts/commit/9ca3417fe6be576813e6c79a0f9ef015d51f26f2)Export frame titles to KiCad schematics
+- The border of a titled frame was exported but its title was not. Each
+- title is now written as a sheet-level text object through the existing
+- text() export code, so font size, bold, italic, color and justification
+- follow the same rules. Titles of frames with border = 0 are exported
+- too, as in the SVG output.
+- 
+- buildTextObject takes its UUID seed as an argument, and the seeds for
+- text() and table components are unchanged.
+- 
+- - add export tests for frame title style, position, nesting, borderless
+- and untitled frames, repeated function calls and multiple sheets
+
+[db1c5f2](https://github.com/circuitscript/circuitscript-ts/commit/db1c5f279c1d27c59c965ff79cebb9acd7601730)Throw on undefined names and add defined() built-in
+- 
+- Reading an undeclared name or missing property now raises
+- "Name not found" instead of evaluating to undefined. The new
+- defined(x) built-in returns whether a name resolves, so scripts
+- can test for names without triggering the error.
+- 
+- Also removes the unused resolveVariable2 from ExecutionContext.
+
+[2020d33](https://github.com/circuitscript/circuitscript-ts/commit/2020d33108bd8b7afbbfdd3d4ccd9e3bd2d649c7)Replace placeholder token in unresolved reserve warnings
+- 
+- When an instance never gets a refdes, resolvePlaceholderWarnings now
+- replaces the token with "(not assigned)" instead of leaving the raw
+- %PLACEHOLDER% text in the warning. The doc comment now says to call it
+- after refdes simplification, matching the visitor.
+- 
+- Add direct unit tests for resolvePlaceholderWarnings covering indexed
+- and plain refdes, unassigned instances, multiple warnings, in-place
+- updates, and repeat calls.
+
+[7b6fbca](https://github.com/circuitscript/circuitscript-ts/commit/7b6fbca98298ba74c31865b41327348b25bb9fd1)Moved pdf specific method into render pdf utils
+
+[7a71528](https://github.com/circuitscript/circuitscript-ts/commit/7a71528eab5ee527e38d27792aa39135cc29878f)Keep a library's imports private to that library
+- 
+- Library functions now see the libraries imported by their own file:
+- ExecutionScope.copyTo also copies the libraries map into the context
+- created for a library function call. Libraries imported inside a
+- library are no longer merged into the importing scope, so they are
+- not visible to the importer.
+- 
+- Add import tests for chained wildcard imports and namespace imports
+- used inside a library (with and without the cache), for imports not
+- leaking to the importer, and for library instances not being merged
+- again on each library call.
+
+[0695cd8](https://github.com/circuitscript/circuitscript-ts/commit/0695cd8e25d835a62e12e89fbe95b1f9aec1dd2e)Name the replacement placeholder in reserve-failure warnings
+- 
+- When a placeholder cannot be reserved, the warning now states which
+- placeholder the component is given instead. ComponentAnnotater records
+- warnings as typed objects carrying the instance, and the visitor fills
+- in the placeholder once annotation has assigned the refdes.
+- 
+- Tests check the exact warning text in indexed and indexed-flat modes,
+- that the named placeholder matches the assigned refdes, that the source
+- comment is left unchanged, and that flat mode emits no reserve warning.
+
+[9cf9906](https://github.com/circuitscript/circuitscript-ts/commit/9cf99066bacbc047deb373284c9cd96b17ee923f)Give later imports precedence when resolving library functions
+- 
+- When several imported libraries define the same function, the most
+- recently imported one now wins. Add parse tests for import order,
+- specific vs wildcard imports, and local definitions.
+
+[3c87b35](https://github.com/circuitscript/circuitscript-ts/commit/3c87b352008a3e46748176d1167740249ca88ceb)Honour refdes placeholders in indexed-flat mode
+- 
+- In indexed-flat mode a placeholder such as `#= U3_` was ignored when the
+- component was assigned and placed on the same line (`at a = comp():`).
+- reservePlaceholder stored the base under the assignment context, while
+- annotation looked it up under the graph context, so a new base was taken
+- from the type counter instead (e.g. J1).
+- 
+- reservePlaceholder now uses the first graph reference, matching
+- getAnnotation, and getIndexedFlatRefdes2 uses the placeholder base
+- directly when a site has one, as indexed mode does.
+
+[6851023](https://github.com/circuitscript/circuitscript-ts/commit/6851023fe08768c3c0646a041b791abb9f706a6b)Ignore graphics when finding signal nets in KiCad export
+- 
+- A text() or arrow_point() added to a bus net counted as a real component
+- pin, so the net was treated as a signal net and the bus label and wire
+- were kept in the export. buildSignalNetNames now skips components of
+- type "graphic".
+- 
+- - add export tests for text() and arrow_point() on a bus net, text() on
+- a bus net shared with a component pin, and text() on a net without a
+- bus
+
+[dc194f0](https://github.com/circuitscript/circuitscript-ts/commit/dc194f02b854eb0790f036c87ca829a3dda6cf89)Render PDF grid as round-dot segments instead of dashed lines
+- 
+- PDF viewers smear sub-pixel dashes into faint continuous lines. Rewrite
+- each grid path as short zero-gap segments for PDF output so the dots stay
+- crisp, and update the expected render hash.
+
+[cfcdf47](https://github.com/circuitscript/circuitscript-ts/commit/cfcdf47b89c34c0723a03e93ed1a619ca99a9440)Skip indexed base refdes when assigning plain refdes
+- 
+- A plain component no longer takes a name held as an indexed base,
+- either a loop base (R1 for R1_1, R1_2) or a reserved placeholder base.
+
+[cda1c75](https://github.com/circuitscript/circuitscript-ts/commit/cda1c7531fbc7929ffff1c5de1cdb4a176508ce4)Add anchor parameter to std text()
+- 
+- text() accepts anchor="left" (default) or "right", passed through to
+- the text graphic block. It is the last parameter so existing positional
+- calls are unaffected. Adds render test script145 and updates the
+- validation symbol-table goldens for the new parameter.
+
+[a0b3c5a](https://github.com/circuitscript/circuitscript-ts/commit/a0b3c5a4b828c2e5679058de9224d1574df4d1ce)Report undefined method calls as function not found
+- 
+- The "Function not found" error was raised only when the first trailer of
+- an unresolved reference was a call, so calls such as "foo.bar()" or
+- "foo[0]()" passed without an error.
+- 
+- Check the last trailer instead, which also means "foo().bar" no longer
+- raises this error. Add parse tests for both cases.
+
+[e0f9f96](https://github.com/circuitscript/circuitscript-ts/commit/e0f9f96fe73f16df4728c3444116835960f0beef)Split PDF grid dots across multiple paths
+- 
+- PDF export failed on large schematics with "Getting bbox of element
+- "svg" is not possible: RangeError: Maximum call stack size exceeded".
+- The dotted PDF grid wrote every dot of a sheet into a single path, and
+- svgdom's bbox spreads all segments of a path's d attribute into one
+- call, which overflows the stack once the path is large enough.
+- 
+- Cap each grid path at 2000 dots and emit the rest as clones placed
+- directly after the original. The drawn grid, sheet bounds and draw
+- order are unchanged.
+
+[834f7ab](https://github.com/circuitscript/circuitscript-ts/commit/834f7ab7a141efc8a1bc1cd27a1280d08bdbb16c)Read document from built-in context in hidden Reference export tests
+- 
+- The tests merged from fix/kicad-graphic-export looked up `document` in
+- the scope's variables, but it now lives in the built-in context, so the
+- lookup returned undefined and all 14 tests failed. Use
+- getBuiltInVariable() like the other helpers in testExport.ts.
+
+## [v0.13.1](https://github.com/circuitscript/circuitscript-ts/compare/v0.13.0...v0.13.1) - 2026-11-22
 
 [78ff594](https://github.com/circuitscript/circuitscript-ts/commit/78ff59440ef78661e5d4cf3ec1ed0502de2725bb)Fix function and variable shadowing in the same scope
 - 
