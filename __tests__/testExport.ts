@@ -16,6 +16,21 @@ import { RenderError } from '../src/errors.js';
 type CompJson = { value?: string; property?: unknown };
 
 describe('export to KiCad', () => {
+    async function gen(script: string, version: KiCadVersion) {
+        const { hasError, visitor } = await runScript(script);
+        expect(hasError).toBe(false);
+        visitor.applySheetFrameComponent();
+        const { sequence, nets } = visitor.getGraph();
+        const documentVariable = visitor.getBuiltInVariable(GlobalDocumentName) as unknown as DocumentVariable;
+        const styles = getStylesFromDocument(documentVariable);
+        const logger = new Logger();
+        const graphEngine = new NetGraph(logger);
+        graphEngine.setStyles(styles);
+        const { graph, containerFrames } = graphEngine.generateLayoutGraph(sequence, nets);
+        const sheetFrames = await new LayoutEngine(logger).runLayout(graph, containerFrames, nets);
+        return new KiCadSchGenerator(version, '0.0.0')
+            .generate(visitor, sheetFrames, 'textobj')[0].output;
+    }
 
     test('export KiCad net list, emits bom_exclude and dnp properties', async () => {
         const flagScript = `
@@ -518,22 +533,6 @@ sub()
     });
 
     describe('text() as text objects', () => {
-        async function gen(script: string, version: KiCadVersion) {
-            const { hasError, visitor } = await runScript(script);
-            expect(hasError).toBe(false);
-            visitor.applySheetFrameComponent();
-            const { sequence, nets } = visitor.getGraph();
-            const documentVariable = visitor.getBuiltInVariable(GlobalDocumentName) as unknown as DocumentVariable;
-            const styles = getStylesFromDocument(documentVariable);
-            const logger = new Logger();
-            const graphEngine = new NetGraph(logger);
-            graphEngine.setStyles(styles);
-            const { graph, containerFrames } = graphEngine.generateLayoutGraph(sequence, nets);
-            const sheetFrames = await new LayoutEngine(logger).runLayout(graph, containerFrames, nets);
-            return new KiCadSchGenerator(version, '0.0.0')
-                .generate(visitor, sheetFrames, 'textobj')[0].output;
-        }
-
         const script = `from "std" import *
 
 at res(10k)
@@ -741,6 +740,111 @@ at nmos()
 `, KiCadVersion.V9);
             expect(output).toMatch(/\(text "/);
             expect(output).toMatch(/_sym[0-9a-f]+/);
+        });
+    });
+
+    describe('frame titles', () => {
+        const textNodes = (output: string): string[] =>
+            output.match(/\(text "[\s\S]*?\(uuid "[^"]*"\)/g) ?? [];
+        const uuidOf = (node: string): string => /\(uuid "([^"]*)"\)/.exec(node)![1];
+        const point = (output: string, name: string): [number, number] => {
+            const m = new RegExp(`\\(${name} (-?[\\d.]+) (-?[\\d.]+)`).exec(output);
+            expect(m).not.toBeNull();
+            return [Number(m![1]), Number(m![2])];
+        };
+        const powerScript = `from "std" import *
+
+frame "Power":
+    at res(10k)
+`;
+
+        describe.each([KiCadVersion.V9, KiCadVersion.V10])('V%s', (version) => {
+            test('title becomes a text node with the default style', async () => {
+                const nodes = textNodes(await gen(powerScript, version));
+                expect(nodes).toHaveLength(1);
+                expect(nodes[0]).toContain('(text "Power"');
+                expect(nodes[0]).toContain('(size 1.524 1.524)');
+                expect(nodes[0]).toContain('(bold yes)');
+                expect(nodes[0]).toContain('(justify bottom)');
+            });
+
+            test('title lies inside the frame rectangle', async () => {
+                const output = await gen(powerScript, version);
+                const rects = output.match(/\(rectangle[\s\S]*?\(uuid "[^"]*"\)/g) ?? [];
+                expect(rects).toHaveLength(1);
+                const [x1, y1] = point(rects[0], 'start');
+                const [x2, y2] = point(rects[0], 'end');
+
+                const [title] = textNodes(output);
+                expect(title).toMatch(/\(at -?[\d.]+ -?[\d.]+ 0\)/);
+                const [x, y] = point(title, 'at');
+                expect(x).toBeGreaterThan(x1);
+                expect(x).toBeLessThan(x2);
+                expect(y).toBeGreaterThan(y1);
+                expect(y).toBeLessThan(y2);
+            });
+
+            test('title style params are applied', async () => {
+                const nodes = textNodes(await gen(`from "std" import *
+
+frame "Power":
+    ..font_size = 80
+    ..bold = false
+    ..italic = true
+    ..color = "red"
+    at res(10k)
+`, version));
+                expect(nodes).toHaveLength(1);
+                expect(nodes[0]).toContain('(size 2.032 2.032)');
+                expect(nodes[0]).toContain('(italic yes)');
+                expect(nodes[0]).toContain('(color 255 0 0 1)');
+                expect(nodes[0]).not.toContain('(bold yes)');
+            });
+
+            test('title of a frame without a border is exported', async () => {
+                const output = await gen(`from "std" import *
+
+frame "Power":
+    ..border = 0
+    at res(10k)
+`, version);
+                expect(textNodes(output)).toHaveLength(1);
+                expect(output).not.toContain('(rectangle');
+            });
+
+            test('nested frames each export their title', async () => {
+                const nodes = textNodes(await gen(
+                    readFileSync('__tests__/testData/renderData/script106.cst', 'utf8'), version));
+                expect(nodes).toHaveLength(4);
+                for (const title of ['Outer row', 'Left column', 'Right column', 'Single']) {
+                    expect(nodes.filter(n => n.startsWith(`(text "${title}"`))).toHaveLength(1);
+                }
+                expect(new Set(nodes.map(uuidOf)).size).toBe(4);
+            });
+
+            test('untitled frame exports no text', async () => {
+                const output = await gen(`from "std" import *
+
+frame:
+    at res(10k)
+`, version);
+                expect(textNodes(output)).toHaveLength(0);
+            });
+
+            test('frames from repeated function calls get distinct UUIDs', async () => {
+                const nodes = textNodes(await gen(`from "std" import *
+
+def blk(v):
+    frame "Blk":
+        at res(v)
+
+blk(1k)
+blk(2k)
+`, version));
+                expect(nodes).toHaveLength(2);
+                expect(nodes.every(n => n.startsWith('(text "Blk"'))).toBe(true);
+                expect(new Set(nodes.map(uuidOf)).size).toBe(2);
+            });
         });
     });
 
@@ -2060,6 +2164,36 @@ ${extra}    at vcc
             test('file name equal to the project name throws', async () => {
                 const gen = await generateAll(body('Proj'), 'proj', version);
                 expect(gen).toThrow(RenderError);
+            });
+
+            test('frame titles go to their own sheet file', async () => {
+                const gen = await generateAll(`from "std" import *
+document.sheet_type = sheet_A6()
+vcc = net("3v3")
+gnd = dgnd()
+
+sheet:
+    ..title = "Power Supply"
+    frame "Input":
+        at vcc
+        wire right 100 add res(1k)
+        to gnd
+
+sheet:
+    ..title = "Other"
+    frame "Output":
+        at vcc
+        wire right 100 add res(2k)
+        to gnd
+`, 'proj', version);
+                const out = gen();
+                expect(out.map(o => o.fileName)).toEqual(['proj', 'power_supply', 'other']);
+                const filesWith = (title: string) => out
+                    .filter(o => o.output.includes(`(text "${title}"`)).map(o => o.fileName);
+                expect(filesWith('Input')).toEqual(['power_supply']);
+                expect(filesWith('Output')).toEqual(['other']);
+                expect(filesWith('Power Supply')).toEqual([]);
+                expect(filesWith('Other')).toEqual([]);
             });
         });
     }

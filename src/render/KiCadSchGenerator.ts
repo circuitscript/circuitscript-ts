@@ -8,7 +8,7 @@
 import { createHash } from 'crypto';
 import { Geometry, GeometryProp, Feature, Textbox, HorizontalAlign, VerticalAlign } from './geometry.js';
 import { SymbolDrawing, PinRenderInfo, SimplePoint, SymbolCustom, MpnLabelKeys } from './draw_symbols.js';
-import { SheetFrame, RenderComponent, MergedWire } from './layout.js';
+import { SheetFrame, RenderComponent, RenderText, MergedWire } from './layout.js';
 import { ParserVisitor } from '../visitor.js';
 import { Id, RawAtom, raw, printTree } from './s_expressions.js';
 import { FrameParamKeys } from '../objects/Frame.js';
@@ -367,6 +367,7 @@ export class KiCadSchGenerator {
             ...this.buildWires(sheetFrame, signalNetNames),
             ...this.buildJunctions(sheetFrame, signalNetNames),
             ...this.buildFrameRectangles(sheetFrame),
+            ...this.buildFrameTitles(sheetFrame),
 
             // Wires from bus pin starts to their labels
             ...busWires,
@@ -381,7 +382,8 @@ export class KiCadSchGenerator {
             ...noConnectComponents.map(rc => this.buildNoConnect(rc)),
 
             // text() components become KiCad text objects
-            ...textComponents.flatMap(rc => this.buildTextObject(rc)),
+            ...textComponents.flatMap(rc =>
+                this.buildTextObject(rc, `text_${rc.component.instanceName}`)),
 
             // Components marked subtype table become sheet-level lines and text
             ...tableComponents.flatMap(rc => this.buildTableObject(rc)),
@@ -535,7 +537,7 @@ export class KiCadSchGenerator {
      * Returns position in CircuitScript Y-down local coordinates (before placement offset).
      * When canonical=true, all transforms are identity (for lib_symbol entries).
      */
-    private transformedProperties(rc: RenderComponent, canonical = false): {
+    private transformedProperties(rc: Pick<RenderComponent, 'symbol'>, canonical = false): {
         index: number;
         name: string;
         text: string;
@@ -1109,6 +1111,14 @@ export class KiCadSchGenerator {
         return rects;
     }
 
+    /** Frame titles become sheet-level (text ...) nodes. */
+    private buildFrameTitles(sf: SheetFrame): N[] {
+        return sf.textObjects
+            .filter(item => item.frameTitleFor !== undefined && item.symbol.text.trim() !== '')
+            .flatMap(item => this.buildTextObject(item,
+                `frame_title_${item.frameTitleFor}_${item.x.toNumber()}_${item.y.toNumber()}`));
+    }
+
     // -----------------------------------------------------------------------
     // Net label generation
     // -----------------------------------------------------------------------
@@ -1158,17 +1168,17 @@ export class KiCadSchGenerator {
             }
         }
 
-        return [...nodes, ...this.buildTextObject(rc)];
+        return [...nodes, ...this.buildTextObject(rc, `text_${rc.component.instanceName}`)];
     }
 
     /** Build sheet-level (text ...) nodes, one per non-pin textbox. */
-    private buildTextObject(rc: RenderComponent): N[] {
-        const offsetX = rc.x.toNumber();
-        const offsetY = rc.y.toNumber();
-        const labels = rc.symbol.drawing.getLabels().filter(l =>
+    private buildTextObject(item: RenderComponent | RenderText, uuidSeed: string): N[] {
+        const offsetX = item.x.toNumber();
+        const offsetY = item.y.toNumber();
+        const labels = item.symbol.drawing.getLabels().filter(l =>
             !l.id?.startsWith('pin-id_') && !l.id?.startsWith('pin-name_'));
 
-        return this.transformedProperties(rc).map((t, index) => {
+        return this.transformedProperties(item).map((t, index) => {
             const style = labels[index]?.style;
             const effectsChildren: Array<N | RawAtom> = [
                 n('font', n('size', raw(mm(t.fontSizeMM)), raw(mm(t.fontSizeMM))),
@@ -1183,7 +1193,7 @@ export class KiCadSchGenerator {
                 n('exclude_from_sim', raw('no')),
                 n('at', raw(mm(offsetX + t.x)), raw(mm(offsetY + t.y)), raw(t.kicadAngle)),
                 n('effects', ...effectsChildren),
-                n('uuid', deterministicUUID(`text_${rc.component.instanceName}_${index}`))
+                n('uuid', deterministicUUID(`${uuidSeed}_${index}`))
             );
         });
     }
