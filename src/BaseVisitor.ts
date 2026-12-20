@@ -749,19 +749,26 @@ export class BaseVisitor extends CircuitScriptParserVisitor<unknown> {
 
         } else if (ctxDataExpr) {
             const arrayIndex = this.visitResult(ctxDataExpr);
-            if (arrayIndex instanceof NumericValue) {
-                const arrayIndexValue = arrayIndex.toNumber();
-                const foundValue = useValue[arrayIndexValue];
 
-                const refType = this.resolveReferenceType(foundValue);
-                nextReference = new AnyReference({
-                    found: foundValue !== undefined,
-                    type: refType,
-                    value: foundValue,
-                    trailers: [[TrailerArrayIndex, arrayIndexValue]],
-                    rootValue: useValue
-                });
+            // Some builtins, such as enumerate(), return plain numbers
+            const arrayIndexValue = arrayIndex instanceof NumericValue
+                ? arrayIndex.toNumber() : arrayIndex;
+
+            if (typeof arrayIndexValue !== 'number') {
+                this.throwWithContext(ctxDataExpr,
+                    `Index must be a number: ${ctxDataExpr.getText()}`);
             }
+
+            const foundValue = useValue[arrayIndexValue];
+
+            const refType = this.resolveReferenceType(foundValue);
+            nextReference = new AnyReference({
+                found: foundValue !== undefined,
+                type: refType,
+                value: foundValue,
+                trailers: [[TrailerArrayIndex, arrayIndexValue]],
+                rootValue: useValue
+            });
         }
         this.setResult(ctx, nextReference);
     }

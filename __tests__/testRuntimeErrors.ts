@@ -10,7 +10,7 @@
  * Positions in imported files are tested in testImport.ts.
  */
 
-import { ParseError } from '../src/errors.js';
+import { ParseError, UndefinedReferenceError } from '../src/errors.js';
 import { runScript, runScriptExpectErrorObject } from './helpers.js';
 
 describe('position of an error in a block', () => {
@@ -123,5 +123,52 @@ print(nulls[0])
 `);
         expect(hasError).toBe(false);
         expect(visitor.printStream).toStrictEqual(['null']);
+    });
+});
+
+describe('index that is not a number', () => {
+    // 7 lines, so the statement is on line 8
+    const setup = `a = [1, 2]
+s = "ab"
+n = [a]
+k = "x"
+def nothing():
+    b = 1
+
+`;
+
+    // Columns are 0-based
+    test.each([
+        ['print(a["x"])', 'Index must be a number: "x"', 8],
+        ['print(a[k])', 'Index must be a number: k', 8],
+        ['print(a[true])', 'Index must be a number: true', 8],
+        ['print(a[nothing()])', 'Index must be a number: nothing()', 8],
+        ['print(s["x"])', 'Index must be a number: "x"', 8],
+        ['print(n[0]["x"])', 'Index must be a number: "x"', 11],
+        ['print(a["x"].value)', 'Index must be a number: "x"', 8],
+        ['print(a["x"]())', 'Index must be a number: "x"', 8],
+        ['a["x"] = 5', 'Index must be a number: "x"', 2],
+        ['a["x"] += 5', 'Index must be a number: "x"', 2],
+        ['print(defined(a["x"]))', 'Index must be a number: "x"', 16],
+        ['print(defined(a["x"].value))', 'Index must be a number: "x"', 16],
+    ])('raises: %s', async (script, message, column) => {
+        const err = await runScriptExpectErrorObject(`${setup}${script}\n`);
+        expect(err).toBeInstanceOf(ParseError);
+        expect(err).not.toBeInstanceOf(UndefinedReferenceError);
+        expect(err.message).toBe(message);
+        expect(err.startToken).toMatchObject({ line: 8, column });
+    });
+
+    // enumerate() returns its indexes as plain numbers
+    test.each([
+        ['read', `for j, v in enumerate(a):
+    print(a[j])`, ['1', '2']],
+        ['assignment', `for j, v in enumerate(a):
+    a[j] = v + 1
+print(a)`, ['[2, 3]']],
+    ])('no error: enumerate() index, %s', async (_, script, expected) => {
+        const { visitor, hasError } = await runScript(`${setup}${script}\n`);
+        expect(hasError).toBe(false);
+        expect(visitor.printStream).toStrictEqual(expected);
     });
 });
