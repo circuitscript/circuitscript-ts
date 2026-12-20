@@ -529,6 +529,7 @@ export class BaseVisitor extends CircuitScriptParserVisitor<unknown> {
         const ctxAnnotation = ctx.annotation_comment_expr();
 
         let componentNamespace: string | null = null;
+        let invalidAnnotation: string | null = null;
 
         const executor = this.getExecutor();
         let fullComponentNamespace = executor.componentNamespace;
@@ -545,6 +546,8 @@ export class BaseVisitor extends CircuitScriptParserVisitor<unknown> {
                 if (refdesId && refdesId.startsWith('_')) {
                     componentNamespace = refdesId.replace('_', '');
                     this.log(`annotation coment for component namespace: ${componentNamespace}`);
+                } else {
+                    invalidAnnotation = `#= ${refdesId}`.trim();
                 }
             }
             
@@ -587,6 +590,16 @@ export class BaseVisitor extends CircuitScriptParserVisitor<unknown> {
                 }
 
                 this.log(`assigned net namespace and component namespace: ${passedNetNamespace}, ${fullComponentNamespace}`);
+
+                if (ctxAnnotation && invalidAnnotation !== null) {
+                    const prefix = this.ctxComponentNamespaceMap.get(ctx) as string;
+                    this.warnLogger.add(WarningStage.Execution,
+                        WarningCode.ComponentNamespaceAnnotationInvalid,
+                        `Invalid component namespace comment '${invalidAnnotation}': the name must start `
+                            + `with an underscore, e.g. '#= _${prefix}'. `
+                            + `The automatic prefix '${prefix}' is used instead.`,
+                        { ctx: ctxAnnotation });
+                }
             }
         }
 
