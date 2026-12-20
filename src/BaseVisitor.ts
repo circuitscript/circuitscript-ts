@@ -509,8 +509,15 @@ export class BaseVisitor extends CircuitScriptParserVisitor<unknown> {
         let resultValue = currentReference;
 
         if (throwUndefined && !resultValue.found) {
-            this.throwWithContext(ctx, new UndefinedReferenceError(
-                'Name not found: ' + (resultValue.name ?? ctx.getText()), ctx));
+            const { rootValue, trailers } = resultValue;
+            const lastTrailer = trailers[0];
+            const isIndexRead = Array.isArray(lastTrailer)
+                && lastTrailer[0] === TrailerArrayIndex
+                && (Array.isArray(rootValue) || typeof rootValue === 'string');
+
+            this.throwWithContext(ctx, new UndefinedReferenceError(isIndexRead
+                ? `No item at index ${lastTrailer[1]}: ${ctx.getText()} (length ${rootValue.length})`
+                : 'Name not found: ' + (resultValue.name ?? ctx.getText()), ctx));
         }
 
         if (!keepReference) {
@@ -529,6 +536,7 @@ export class BaseVisitor extends CircuitScriptParserVisitor<unknown> {
         const ctxAnnotation = ctx.annotation_comment_expr();
 
         let componentNamespace: string | null = null;
+        let invalidAnnotation: string | null = null;
 
         const executor = this.getExecutor();
         let fullComponentNamespace = executor.componentNamespace;
@@ -545,6 +553,8 @@ export class BaseVisitor extends CircuitScriptParserVisitor<unknown> {
                 if (refdesId && refdesId.startsWith('_')) {
                     componentNamespace = refdesId.replace('_', '');
                     this.log(`annotation coment for component namespace: ${componentNamespace}`);
+                } else {
+                    invalidAnnotation = `#= ${refdesId}`.trim();
                 }
             }
             
@@ -587,6 +597,16 @@ export class BaseVisitor extends CircuitScriptParserVisitor<unknown> {
                 }
 
                 this.log(`assigned net namespace and component namespace: ${passedNetNamespace}, ${fullComponentNamespace}`);
+
+                if (ctxAnnotation && invalidAnnotation !== null) {
+                    const prefix = this.ctxComponentNamespaceMap.get(ctx) as string;
+                    this.warnLogger.add(WarningStage.Execution,
+                        WarningCode.ComponentNamespaceAnnotationInvalid,
+                        `Invalid component namespace comment '${invalidAnnotation}': the name must start `
+                            + `with an underscore, e.g. '#= _${prefix}'. `
+                            + `The automatic prefix '${prefix}' is used instead.`,
+                        { ctx: ctxAnnotation });
+                }
             }
         }
 
@@ -729,19 +749,26 @@ export class BaseVisitor extends CircuitScriptParserVisitor<unknown> {
 
         } else if (ctxDataExpr) {
             const arrayIndex = this.visitResult(ctxDataExpr);
-            if (arrayIndex instanceof NumericValue) {
-                const arrayIndexValue = arrayIndex.toNumber();
-                const foundValue = useValue[arrayIndexValue];
 
-                const refType = this.resolveReferenceType(foundValue);
-                nextReference = new AnyReference({
-                    found: true,
-                    type: refType,
-                    value: foundValue,
-                    trailers: [[TrailerArrayIndex, arrayIndexValue]],
-                    rootValue: useValue
-                });
+            // Some builtins, such as enumerate(), return plain numbers
+            const arrayIndexValue = arrayIndex instanceof NumericValue
+                ? arrayIndex.toNumber() : arrayIndex;
+
+            if (typeof arrayIndexValue !== 'number') {
+                this.throwWithContext(ctxDataExpr,
+                    `Index must be a number: ${ctxDataExpr.getText()}`);
             }
+
+            const foundValue = useValue[arrayIndexValue];
+
+            const refType = this.resolveReferenceType(foundValue);
+            nextReference = new AnyReference({
+                found: foundValue !== undefined,
+                type: refType,
+                value: foundValue,
+                trailers: [[TrailerArrayIndex, arrayIndexValue]],
+                rootValue: useValue
+            });
         }
         this.setResult(ctx, nextReference);
     }

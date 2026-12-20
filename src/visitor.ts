@@ -245,7 +245,13 @@ export class ParserVisitor extends BaseVisitor {
         let componentPin: ComponentPin | null = null;
 
         if (ctx.Point()) {
-            const [component, pin,] = this.getExecutor().getPointBlockLocation();
+            const location = this.getExecutor().getPointBlockLocation();
+            if (location === null) {
+                this.throwWithContext(ctx, "Missing point name: 'point' without a name "
+                    + "can only be used inside a 'point:' block");
+                return;
+            }
+            const [component, pin,] = location;
             componentPin = [component, pin];
 
         } else if (ctxDataExprWithAssigment) {
@@ -668,23 +674,22 @@ export class ParserVisitor extends BaseVisitor {
 
     // Creates a validator for the component property definition.
     private createComponentPropertyValidator(): ((path: PropertyTreeKey[], value: PropertyValue, ctx: ParserRuleContext) => void) {
-        const definedPinIds: number[] = [];     // Store pin IDs defined
-        const definedPinNames: string[] = [];   // Store pin names defined
-        const pinNamesIdMap = new Map<string, PinId>();
+        const definedPinIds: (number | string)[] = [];     // Store pin IDs defined
+        const pinNamesIdMap = new Map<string, number | string>();
 
         // Separate from the runtime numberer; both walk `pins:` in source order
         const numberer = new PinNameNumberer();
 
-        const arrangedPinIds: number[] = []; //Store pin IDs defined in arrange props
+        const arrangedPinIds: (number | string)[] = []; //Store pin IDs defined in arrange props
 
         // Either `arrange` or `display` can be specified, but not both.
         let didDefineArrangeProp = false;
         let didDefineDisplayProp = false;
 
-        const checkPinExistsAndNotDuplicated = (pinId: number, ctx: ParserRuleContext): void => {
+        const checkPinExistsAndNotDuplicated = (pinId: number | string, ctx: ParserRuleContext): void => {
             let usePinId = pinId;
-            if (definedPinNames.indexOf(pinId) !== -1 && pinNamesIdMap.has(pinId)) {
-                usePinId = pinNamesIdMap.get(pinId);
+            if (typeof pinId === 'string') {
+                usePinId = pinNamesIdMap.get(pinId) ?? pinId;
             }
 
             if (definedPinIds.indexOf(usePinId) === -1) {
@@ -775,10 +780,11 @@ export class ParserVisitor extends BaseVisitor {
                     if (ValidPinSides.indexOf(sideKeyName) === -1) {
                         throw new RuntimeExecutionError(`Invalid side ${sideKeyName} in arrange`, sideKeyCtx);
                     } else {
-                        if (path.length === 2 && value instanceof NumericValue) {
-                            // Where only a single pin is defined in the arrange.<side> key,
-                            // then the only value will be a numeric value
-                            checkPinExistsAndNotDuplicated(value.toNumber(), ctx);
+                        if (path.length === 2
+                            && (value instanceof NumericValue || typeof value === 'string')) {
+                            // A single pin in arrange.<side>, given as a pin id or a pin name
+                            value && checkPinExistsAndNotDuplicated(
+                                value instanceof NumericValue ? value.toNumber() : value, ctx);
 
                         } else if (path.length > 2 && path[2][0] === 'index') {
                             // Checking each element
@@ -793,15 +799,8 @@ export class ParserVisitor extends BaseVisitor {
                                 if (!(value instanceof NumericValue) && !(typeof value === 'string')) {
                                     throw new RuntimeExecutionError(`Invalid numeric value for arrange.${sideKeyName}`, ctx);
                                 } else {
-                                    // pin ids may be numbers or names; checkPinExistsAndNotDuplicated is loosely typed
-                                    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- see comment above
-                                    let useValue: any;
-                                    if (value instanceof NumericValue) {
-                                        useValue = value.toNumber();
-                                    } else if (typeof value === 'string') {
-                                        useValue = value;
-                                    }
-                                    value && checkPinExistsAndNotDuplicated(useValue, ctx);
+                                    value && checkPinExistsAndNotDuplicated(
+                                        value instanceof NumericValue ? value.toNumber() : value, ctx);
                                 }
                             }
                         }
@@ -870,7 +869,6 @@ export class ParserVisitor extends BaseVisitor {
                             }
                         }
 
-                        definedPinNames.push(pinName);
                         pinNamesIdMap.set(pinName, idName);
                     }
                 }

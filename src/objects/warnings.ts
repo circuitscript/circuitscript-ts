@@ -44,6 +44,7 @@ export enum WarningCode {
     ArrangePinUnknown = 'arrange-pin-unknown',
     FrameUnknownProperty = 'frame-unknown-property',
     ComponentNamespaceAnnotationIgnored = 'component-namespace-annotation-ignored',
+    ComponentNamespaceAnnotationInvalid = 'component-namespace-annotation-invalid',
     FunctionRedefined = 'function-redefined',
     CopyIgnored = 'copy-ignored',
     PartConditionUnsupportedKey = 'part-condition-unsupported-key',

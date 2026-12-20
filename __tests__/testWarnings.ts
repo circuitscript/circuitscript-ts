@@ -278,6 +278,50 @@ add c
         });
     });
 
+    describe('component-namespace-annotation-invalid', () => {
+        // The first call after this definition is on line 6
+        const loadDef = 'from "std" import *\n\ndef load():\n    add res(1k)\n\n';
+        const code = WarningCode.ComponentNamespaceAnnotationInvalid;
+
+        test('name without an underscore is reported with the prefix used instead', async () => {
+            const { hasError, visitor } = await runScript(loadDef + '@ load() #= U5\n@ load()\n');
+            expect(hasError).toBe(false);
+            const found = byCode(visitor.warnLogger.finalize(), code);
+            expect(found).toHaveLength(1);
+            expect(found[0].stage).toEqual(WarningStage.Execution);
+            expect(found[0].message).toContain("'#= U5'");
+            expect(found[0].message).toContain("'A1'");
+            expect(found[0].position).toMatchObject({ line: 6, column: 10 });
+        });
+
+        test('name with an underscore is used without a warning', async () => {
+            // With a single resistor the refdes is simplified to R1 and the prefix is lost
+            const { hasError, visitor } = await runScript(loadDef + '@ load() #= _U5\n@ load()\n');
+            expect(hasError).toBe(false);
+            expect(byCode(visitor.warnLogger.finalize(), code)).toHaveLength(0);
+            const refdes = visitor.getScope().getInstances()
+                .filter(i => i.assignedRefDes !== null)
+                .map(i => i.assignedRefDes!.toString());
+            expect(refdes).toEqual(['U5R1_1', 'A1R1_2']);
+        });
+
+        test('empty comment is reported', async () => {
+            const { hasError, visitor } = await runScript(loadDef + '@ load() #=\n');
+            expect(hasError).toBe(false);
+            const found = byCode(visitor.warnLogger.finalize(), code);
+            expect(found).toHaveLength(1);
+            expect(found[0].message).toContain("'#='");
+        });
+
+        test('call in a loop is reported once', async () => {
+            const { hasError, visitor } = await runScript(
+                loadDef + 'for i in range(2):\n    @ load() #= U5\n');
+            expect(hasError).toBe(false);
+            expect(visitor.getWarnings().filter(w => w.code === code)).toHaveLength(2);
+            expect(byCode(visitor.warnLogger.finalize(), code)).toHaveLength(1);
+        });
+    });
+
     test('BOM warnings', async () => {
         const result = await render('__tests__/testData/bomData/script3.cst', [], [], { enableBom: true });
         const missing = byCode(result.warnings, WarningCode.BomMissingValues);
