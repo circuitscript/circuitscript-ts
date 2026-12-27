@@ -1,0 +1,4 @@
+inner_value = 6
+
+def inner_func():
+    return 2

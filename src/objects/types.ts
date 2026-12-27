@@ -43,12 +43,15 @@ export class CFunctionEntry {
     source?: ParserRuleContext;
 
     lazyLoaded = false;
-    lazyLoader: (() => void) | null = null;
+    
+    lazyLoader: ((funcEntry: CFunctionEntry) => void) | null = null;
 
     // Tokens that used when loaded
     tokens: CommonTokenStream;
     tree: ScriptContext;
-
+    
+    // File path that the function is defined in.
+    filePath: string | null = null;
 
     // Local variables scanned during the function definition. This will be
     // used to check if a variable in the scope is local.
@@ -71,8 +74,26 @@ export class CFunctionEntry {
         return `[Function: ${this.name}]`;
     }
 
+    /** @deprecated */
     getFunctionPath(): string {
         return `${this.namespace}${this.name}`;
+    }
+
+    /** Copies the entry; `execute`, `source`, `tokens` and `tree` are shared. */
+    clone(): CFunctionEntry {
+        const entry = new CFunctionEntry(this.namespace, this.name,
+            this.execute, this.source, this.uniqueId);
+
+        entry.originalNamespace = this.originalNamespace;
+        entry.lazyLoaded = this.lazyLoaded;
+        entry.lazyLoader = this.lazyLoader;
+        entry.tokens = this.tokens;
+        entry.tree = this.tree;
+        entry.localVariableNames = [...this.localVariableNames];
+
+        entry.filePath = this.filePath;
+
+        return entry;
     }
 };
 
@@ -190,6 +211,8 @@ export class AnyReference {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any -- read as arbitrary runtime values (indexed, narrowed) by visitors; RuntimeValue cascades into many errors
     value?: any;
 
+    objectValue?: any;
+
     // Nested objects will hold this rootValue reference and this value should be present within
     // the scope's variables property.
     // eslint-disable-next-line @typescript-eslint/no-explicit-any -- see `value`
@@ -208,6 +231,7 @@ export class AnyReference {
         value?: any;
         // eslint-disable-next-line @typescript-eslint/no-explicit-any -- mirrors AnyReference.rootValue
         rootValue?: any;
+        objectValue?: any;
     }) {
 
         // Only allow function references to be nested.
@@ -225,6 +249,8 @@ export class AnyReference {
         this.type = refType.type ?? ReferenceTypes.unknown;
         this.value = refType.value;
         this.rootValue = refType.rootValue;
+
+        this.objectValue = refType.objectValue;
     }
 
     toString(): string {        
@@ -356,6 +382,8 @@ export class ImportedLibrary {
 
     importStatement: SerializedExpression;
 
+    loaded = false;
+
     constructor(libraryName: string, libraryNamespace: string, 
         libraryFilePath: string,
         tree: ScriptContext, tokens: CommonTokenStream,
@@ -377,10 +405,7 @@ export class ImportedLibrary {
     
     /** Names of the functions defined in the library, without namespace. */
     getFunctionNames(): string[] {
-        const { namespace } = this.context;
-        return [...this.context.scope.functions.keys()]
-            .filter(path => path.startsWith(namespace))
-            .map(path => path.slice(namespace.length));
+        return Array.from(this.context.scope.functions.keys());
     }
 
     addRefdesModifications(mods: Map<ParserRuleContext, RefdesModification>): void {

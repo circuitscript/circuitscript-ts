@@ -766,6 +766,7 @@ export class BaseVisitor extends CircuitScriptParserVisitor<unknown> {
                 found: foundValue !== undefined,
                 type: refType,
                 value: foundValue,
+                objectValue: useValue,
                 trailers: [[TrailerArrayIndex, arrayIndexValue]],
                 rootValue: useValue
             });
@@ -950,19 +951,17 @@ export class BaseVisitor extends CircuitScriptParserVisitor<unknown> {
         // eslint-disable-next-line @typescript-eslint/no-explicit-any -- see assign_expr rhsValue
         rhsValue: any): void {
         
-        const { trailers = [] } = leftSideReference;
+        const { trailers = [], objectValue } = leftSideReference;
         const scope = this.getScope();
+
+        this.log('assign value to reference', leftSideReference, rhsValue);
 
         if (trailers.length === 0) {
             // No trailers, directly assign the reference name
-            scope.setVariable(assertDefined(leftSideReference.name, "Missing reference name"), rhsValue);
+            const { name } = leftSideReference;
 
-            // If a function exists at the scope, then remove it as it will 
-            // shadow variables.
-            const functionPath = `${this.getExecutor().namespace}${leftSideReference.name}`;
-            if (scope.functions.has(functionPath)){
-                scope.functions.delete(functionPath);
-            }
+            scope.clearSymbol(name);
+            scope.setVariable(assertDefined(name, "Missing reference name"), rhsValue);
 
             let itemType = '';
             if (rhsValue instanceof ClassComponent) {
@@ -977,34 +976,41 @@ export class BaseVisitor extends CircuitScriptParserVisitor<unknown> {
 
             leftSideReference.rootValue = rhsValue;
             sequenceParts.push(...[itemType, leftSideReference.name, rhsValue]);
+            
         } else {
-            if (leftSideReference.rootValue instanceof ClassComponent) {
-                this.setInstanceParam(leftSideReference.rootValue, trailers, rhsValue, lhsCtx);
+
+            if (objectValue instanceof ClassComponent) {
+                const lastTrailer = trailers[trailers.length - 1] as string;
+                this.setInstanceParam(objectValue, [lastTrailer], rhsValue, lhsCtx);
 
                 this.log2(`assigned component param "${leftSideReference.rootValue}" trailers: "${trailers}" value: "${rhsValue}"`);
                 sequenceParts.push(...['instance', [leftSideReference.rootValue, trailers], rhsValue]);
 
-            } else if (leftSideReference.rootValue instanceof Frame){
-                leftSideReference.rootValue.parameters.set(trailers[0], rhsValue);
-                
-                if (trailers[0] === FrameParamKeys.PlaceDefault){
+            } else if (objectValue instanceof Net
+                || objectValue instanceof NetClass) {
+                const lastTrailer = trailers[trailers.length - 1] as string;
+                objectValue.setNestedParam([lastTrailer], rhsValue);
+
+            } else if (objectValue instanceof Frame) {
+                const lastTrailer = trailers[trailers.length - 1] as string;
+                objectValue.parameters.set(lastTrailer, rhsValue);
+
+                if (lastTrailer === FrameParamKeys.PlaceDefault) {
                     // Apply to the current executor
                     this.getScope().lastPlaceDefault = rhsValue;
                     this.log2(`frame place_default set to: ${rhsValue}`);
                 }
+            } else if (objectValue instanceof ImportedLibrary) {
+                const lastTrailer = trailers[trailers.length - 1] as string;
 
-            } else if (leftSideReference.rootValue instanceof Net 
-                    || leftSideReference.rootValue instanceof NetClass){
-                leftSideReference.rootValue.setNestedParam(trailers, rhsValue);
+                objectValue.context.scope
+                    .setVariable(lastTrailer, rhsValue);
 
-            } else if (leftSideReference.rootValue instanceof Object) {
-                
-                let lhsRootValue = leftSideReference.rootValue;
-                if (lhsRootValue instanceof ImportedLibrary){
-                    scope.setVariable(assertDefined(leftSideReference.name, "Missing reference name"), rhsValue);
-                    lhsRootValue = leftSideReference.name;
+            } else if (objectValue instanceof Object) {
+                // TODO: clean up cases
 
-                }else if (Array.isArray(trailers[0]) && trailers[0][0] === TrailerArrayIndex) {
+                const lhsRootValue = leftSideReference.rootValue;
+                if (Array.isArray(trailers[0]) && trailers[0][0] === TrailerArrayIndex) {
                     // Array access assignment
                     if (Array.isArray(lhsRootValue)) {
                         const arrayIndexValue = trailers[0][1];
@@ -1074,7 +1080,13 @@ export class BaseVisitor extends CircuitScriptParserVisitor<unknown> {
         passedNetNamespace: string| null, 
         fullComponentNamespace: string, 
         ctx: Call_trailerContext): AnyReference {
-        
+
+        if (currentReference.type !== ReferenceTypes.function
+            || !(currentReference.value instanceof CFunctionEntry)
+        ) {
+            this.throwWithContext(ctx, `Invalid function, type is ${currentReference.type}`);
+        } 
+
         const executor = this.getExecutor();
         let parameters: CallableArgument[] = [];
 
@@ -1114,6 +1126,8 @@ export class BaseVisitor extends CircuitScriptParserVisitor<unknown> {
             const isLibraryFunction = currentReference.rootValue 
                 && currentReference.rootValue instanceof ImportedLibrary;
 
+            let didEnterFile = false;
+
             if (isLibraryFunction){
                 this.log('create new library context');
 
@@ -1124,6 +1138,7 @@ export class BaseVisitor extends CircuitScriptParserVisitor<unknown> {
                 // When executing library function, update the
                 // active filepath.
                 this.enterFile(importedLibrary.libraryFilePath);
+                didEnterFile = true;
 
                 const newExecutor = this.handleEnterContext({
                     executor: this.getExecutor(),
@@ -1140,13 +1155,16 @@ export class BaseVisitor extends CircuitScriptParserVisitor<unknown> {
 
                 this.log('copy library context scope');
                 importedLibraryContext.scope.copyTo(newExecutor.scope);
+            } else if (currentReference.value){
+                const functionEntry = currentReference.value as CFunctionEntry;
+                if (functionEntry.filePath !== null){
+                    this.enterFile(functionEntry.filePath);
+                    didEnterFile = true;
+                }
             }
 
             this.functionCallCtx = ctx;
 
-            if (currentReference.type !== ReferenceTypes.function) {
-                this.throwWithContext(ctx, `Invalid function, type is ${currentReference.type}`);
-            }
 
             const [, functionResult] =
                 executor.callFunction(
@@ -1165,7 +1183,9 @@ export class BaseVisitor extends CircuitScriptParserVisitor<unknown> {
                     "",
                     false
                 );
+            }
 
+            if (didEnterFile){
                 this.exitFile();
             }
 
@@ -1561,18 +1581,6 @@ export class BaseVisitor extends CircuitScriptParserVisitor<unknown> {
         }
     }
 
-    /*
-     * Records one import statement in the current scope's binding for the
-     * library. A scope has one binding per library, keyed by the name the
-     * file binds (its basename). The binding is moved to the end of the map,
-     * so the latest statement wins in resolveVariable's reversed lookup.
-     *
-     * As in Python, the statement that binds a name last owns it:
-     * - A namespace import takes the name from another library with the same
-     *   basename; that library's binding moves to its file path key and keeps
-     *   its `from` imports.
-     * - A `from` import of name N hides a namespace bound to N.
-     */
     private bindImport(library: ImportedLibrary,
         handling: ImportFunctionHandling, names: string[]): void {
         const { libraries } = this.getScope();
@@ -1583,44 +1591,17 @@ export class BaseVisitor extends CircuitScriptParserVisitor<unknown> {
         for (const [key, item] of libraries) {
             if (item.library === library) {
                 binding = item;
-                libraries.delete(key);
                 break;
             }
         }
+
         binding ??= new LibraryBinding(library);
-        binding.addImport(handling, names);
 
-        let key = bindingName;
-        const holder = libraries.get(bindingName);
-        if (holder !== undefined) {
-            if (handling === ImportFunctionHandling.NamespaceImport) {
-                holder.namespaceImport = false;
-                this.renameLibraryKey(bindingName, holder.library.libraryFilePath);
-            } else {
-                key = library.libraryFilePath;
-            }
-        }
-        libraries.set(key, binding);
+        if (binding && handling === ImportFunctionHandling.NamespaceImport) {
+            this.getScope().clearSymbol(bindingName);
+            libraries.set(bindingName, binding);
 
-        if (handling !== ImportFunctionHandling.NamespaceImport) {
-            const importedNames = handling === ImportFunctionHandling.WildCardImport
-                ? library.getFunctionNames() : names;
-            for (const importedName of importedNames) {
-                const namespaceBinding = libraries.get(importedName);
-                if (namespaceBinding !== undefined) {
-                    namespaceBinding.namespaceImport = false;
-                }
-            }
-        }
-    }
-
-    /** Renames a key in the current scope's libraries, keeping map order. */
-    private renameLibraryKey(from: string, to: string): void {
-        const { libraries } = this.getScope();
-        const entries = [...libraries];
-        libraries.clear();
-        for (const [key, binding] of entries) {
-            libraries.set(key === from ? to : key, binding);
+            binding.namespaceImport = true;
         }
     }
 
@@ -1669,7 +1650,27 @@ export class BaseVisitor extends CircuitScriptParserVisitor<unknown> {
         if (importAlready) {
             // Unset when the earlier import failed.
             if (importAlready.importedLibrary !== undefined) {
-                this.bindImport(importAlready.importedLibrary, importHandling, specificImports);
+                this.log('import already');
+                const { importedLibrary } = importAlready;
+
+                this.bindImport(importedLibrary, importHandling, specificImports);
+
+                // File might have already been imported, so go ahead to check
+                // the import handling and add on if needed.
+                try {
+                    this.importIntoScope(importedLibrary, importHandling, specificImports);
+                } catch (err) {
+                    if (ctx !== null) {
+                        this.throwWithContext(ctx, err);
+                    } else {
+                        throw err;
+                    }
+                }
+
+            } else if (!importAlready.loaded) {
+                // If importedLibrary is not defined, it means that the 
+                // import is not done yet.
+                throw new RuntimeExecutionError("Import failed due to circular import");
             }
 
             return importAlready;
@@ -1682,6 +1683,20 @@ export class BaseVisitor extends CircuitScriptParserVisitor<unknown> {
         const fileData = pathExists ? getOrThrow(this.loadedFiles, resolvedPath, "loaded file") : null;
 
         let importedLibrary!: ImportedLibrary;
+
+        // Add imported files to track first, before actually parsing the
+        // file. This is used to track circular imports.
+        const newImportedFile: ImportLibraryFile = {
+            id: libName,
+            filePath: resolvedAbsPath,
+            hasError,
+            hasParseError,
+            pathExists,
+            importedLibrary: undefined,
+            loaded: false,
+        };
+
+        this.importedFiles.push(newImportedFile);
 
         try {
             if (pathExists && filePathUsed) {
@@ -1744,7 +1759,8 @@ export class BaseVisitor extends CircuitScriptParserVisitor<unknown> {
                                     executionStack.pop();
                                 },
                                 
-                                contentHash
+                                contentHash,
+                                this.logger
                             );
 
                             loadedFromCache = true;
@@ -1791,9 +1807,19 @@ export class BaseVisitor extends CircuitScriptParserVisitor<unknown> {
                 // Add the imported library into the scope.
                 this.bindImport(importedLibrary, importHandling, specificImports);
 
+                try {
+                    this.importIntoScope(importedLibrary, importHandling, specificImports);
+                } catch (err) {
+                    if (ctx !== null) {
+                        this.throwWithContext(ctx, err);
+                    } else {
+                        throw err;
+                    }
+                }
+
                 // Merges scope so that any sequences (actions) done in the
                 // import will also be part of the main script.
-                executor.mergeScope(importedLibrary.context.scope, 
+                executor.mergeScope(importedLibrary.context.scope,
                     importedLibrary.libraryNamespace);
 
                 this.checkLibraryInRefdesFile(filePathUsed);
@@ -1821,19 +1847,14 @@ export class BaseVisitor extends CircuitScriptParserVisitor<unknown> {
             throw new RuntimeExecutionError(errorMessage, ctx);
         }
 
-        // Keep track of already imported files
-        const newImportedFile: ImportLibraryFile = {
-            id: libName,
-            filePath: resolvedAbsPath,
-            hasError,
-            hasParseError,
-            pathExists,
-            importedLibrary: importedLibrary
-        };
-
-        this.importedFiles.push(newImportedFile);
-
+        newImportedFile.importedLibrary = importedLibrary;
+        newImportedFile.loaded = true;
         return newImportedFile;
+    }
+
+    protected importIntoScope(importedLibrary: ImportedLibrary, 
+        importHandling: ImportFunctionHandling, 
+        specificImports: string[]): void {
     }
 
     /** Every library loaded during this run, one entry per resolved file. */
@@ -1864,7 +1885,6 @@ export class BaseVisitor extends CircuitScriptParserVisitor<unknown> {
             }
         }
     }
-
 
     checkLibraryInRefdesFile(_filePath: string): void{
         return;
@@ -2256,8 +2276,8 @@ export class BaseVisitor extends CircuitScriptParserVisitor<unknown> {
     }
 
     // Returns the complete absolute filepath
-    getCurrentFile(): string {
-        return this.filePathStack[this.filePathStack.length - 1];
+    getCurrentFile(): string | null {
+        return this.filePathStack[this.filePathStack.length - 1] ?? null;
     }
 }
 
@@ -2272,7 +2292,10 @@ type ImportLibraryFile = {
     hasParseError: boolean,
     pathExists: boolean,
     // Unset when an import error is caught with ctx === null
-    importedLibrary: ImportedLibrary
+    importedLibrary: ImportedLibrary,
+
+    // If true, the import process is completed (might have parse errors).
+    loaded: boolean
 }
 
 export type ImportFileResult = {

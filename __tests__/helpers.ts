@@ -88,9 +88,15 @@ export async function runScript(script: string, scriptPath?: string, options?: {
 
     visitor.onImportFile = (visitor: BaseVisitor, filePath: string, fileData: string,
         errorHandler: OnErrorHandler, fileLineOffset = 0): { hasError: boolean, hasParseError: boolean } => {
+        
+        visitor.enterFile(filePath);
+
         const { hasError, hasParseError } = parseFileWithVisitor(visitor, fileData, {
             lineOffset: fileLineOffset
         });
+
+        visitor.exitFile();
+
         return { hasError, hasParseError };
     }
 
@@ -435,9 +441,15 @@ export async function runScriptExpectErrorObject(script: string, scriptPath = '_
 
     visitor.onImportFile = (visitor: BaseVisitor, filePath: string, fileData: string,
         errorHandler: OnErrorHandler, fileLineOffset = 0): { hasError: boolean, hasParseError: boolean } => {
+
+        visitor.enterFile(filePath);
+        
         const { hasError, hasParseError } = parseFileWithVisitor(visitor, fileData, {
             lineOffset: fileLineOffset
         });
+
+        visitor.exitFile();
+
         return { hasError, hasParseError };
     }
 

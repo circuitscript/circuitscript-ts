@@ -1,0 +1,7 @@
+import "cycle_b"
+print("top-level of cycle_a runs")
+
+a_value = 1
+
+def a_func():
+    return cycle_b.b_value

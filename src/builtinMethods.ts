@@ -838,9 +838,8 @@ export function linkScenarioFunctions(context: ExecutionContext, visitor: BaseVi
 export function unlinkScenarioFunctions(context: ExecutionContext): void {
     // Assume that the functions are in the correct context level
     builtInBehaviorFunctionsNamesList.forEach(functionName => {
-        const functionPath = `${context.namespace}${functionName}`;
-        if (context.scope.functions.has(functionPath)) {
-            context.scope.functions.delete(functionPath);
+        if (context.scope.functions.has(functionName)) {
+            context.scope.functions.delete(functionName);
         }
     });
 }

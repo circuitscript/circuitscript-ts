@@ -222,13 +222,6 @@ describe('pipeline warnings', () => {
             found.forEach(w => expect(w.stage).toEqual(WarningStage.Annotation));
         });
 
-        test('function-redefined', async () => {
-            const result = await render(`${warningsPath}functionRedefined.cst`);
-            const found = byCode(result.warnings, WarningCode.FunctionRedefined);
-            expect(found.length).toBeGreaterThan(0);
-            found.forEach(w => expect(w.stage).toEqual(WarningStage.Execution));
-        });
-
         test('copy-ignored points at the copy property and the component is not copied', async () => {
             const { visitor } = await runScript(
                 readFileSync(`${warningsPath}copyIgnored.cst`, { encoding: 'utf8' }));

@@ -236,6 +236,18 @@ export class ExecutionScope {
             scope.libraries.set(key, value);
         });
     }
+
+    clearSymbol(name: string): void {
+        this.variables.delete(name);
+        const funcEntry = this.functions.get(name);
+
+        if (funcEntry) {
+            this.functions.delete(name);
+            this.functionCounter.delete(funcEntry.execute);
+        }
+
+        this.libraries.delete(name);
+    }
 }
 
 export enum SequenceAction {

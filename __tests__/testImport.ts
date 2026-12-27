@@ -27,6 +27,7 @@ async function runImportScript(script: string, useCache = false): Promise<{
     hasError: boolean;
     error: unknown;
     visitor: ParserVisitor;
+    reportedErrors: string[];
 }> {
     const env = getTestEnvironment();
 
@@ -36,6 +37,12 @@ async function runImportScript(script: string, useCache = false): Promise<{
     const visitor = new ParserVisitor(true, null, env);
     visitor.printToConsole = false;
     visitor.enableCachedImportsRead = useCache;
+
+    // Errors inside an imported file are reported here, not thrown.
+    const reportedErrors: string[] = [];
+    visitor.onErrorHandler = (message: string) => {
+        reportedErrors.push(message);
+    };
 
     visitor.onImportFile = (v: BaseVisitor, filePath: string, fileData: string,
         onErr: OnErrorHandler, fileLineOffset: number): ImportFileResult => {
@@ -74,7 +81,7 @@ async function runImportScript(script: string, useCache = false): Promise<{
         visitor.cacheLibraries();
     }
 
-    return { hasError, error, visitor };
+    return { hasError, error, visitor, reportedErrors };
 }
 
 function countPrints(visitor: ParserVisitor, text: string): number {
@@ -231,24 +238,35 @@ describe('library functions resolving their own imports', () => {
             }
         });
 
-    test('3. wildcard imports of a library are not visible to the importer', async () => {
+    // As in Python, `import *` also copies the names the library imported.
+    test('3. a wildcard import re-exports wildcard imports of the library', async () => {
         const { hasError, error, visitor } = await runImportScript(
             'from "nested/chain_a" import *\nx = b_func()\n');
-        expect(hasError).toBe(true);
-        expect(String(error)).toContain('b_func');
-
-        const libraries = [...visitor.getScope().libraries.keys()];
-        expect(libraries).toEqual(['chain_a']);
+        expect(error).toBeNull();
+        expect(hasError).toBe(false);
+        expect(numberOf(visitor, 'x')).toBe(110);
+        expect([...visitor.getScope().libraries.keys()]).toEqual([]);
     });
 
-    test('4. namespace imports of a library are not visible to the importer', async () => {
+    test('3. a namespace import keeps the names of the library private', async () => {
+        const { hasError, error, visitor } = await runImportScript(
+            'import "nested/chain_a"\nx = chain_a.b_func()\n');
+        expect(error).toBeNull();
+        expect(hasError).toBe(false);
+        expect(numberOf(visitor, 'x')).toBe(110);
+
+        const bare = await runImportScript('import "nested/chain_a"\nx = b_func()\n');
+        expect(bare.hasError).toBe(true);
+        expect(String(bare.error)).toContain('Function not found: b_func()');
+    });
+
+    test('4. a wildcard import re-exports namespace imports of the library', async () => {
         const { hasError, error, visitor } = await runImportScript(
             'from "nested/ns_user" import *\nx = chain_c.c_func()\n');
-        expect(hasError).toBe(true);
-        expect(String(error)).toContain('c_func');
-
-        const libraries = [...visitor.getScope().libraries.keys()];
-        expect(libraries).toEqual(['ns_user']);
+        expect(error).toBeNull();
+        expect(hasError).toBe(false);
+        expect(numberOf(visitor, 'x')).toBe(100);
+        expect([...visitor.getScope().libraries.keys()]).toEqual(['chain_c']);
     });
 
     test('5. library calls do not merge library instances again', async () => {
@@ -350,7 +368,7 @@ describe('mixed namespace and from imports', () => {
         expect(numberOf(visitor, 'y')).toBe(1);
     });
 
-    test('7. nested wildcard import does not merge into a namespace import', async () => {
+    test('7. nested wildcard import adds names next to a namespace import', async () => {
         const visitor = await runOk(
             'import "lib"\nfrom "sub/user" import *\nx = lib.lib_func()\ny = user_func()\n');
         expect(countPrints(visitor, libMsg)).toBe(1);
@@ -358,8 +376,10 @@ describe('mixed namespace and from imports', () => {
         expect(numberOf(visitor, 'x')).toBe(1);
         expect(numberOf(visitor, 'y')).toBe(1);
 
-        await expectFails('import "lib"\nfrom "sub/user" import *\nx = lib_func()\n',
-            'Function not found: lib_func()');
+        // sub/user.cst imports lib_func from lib.cst, so it is re-exported.
+        const reExported = await runOk(
+            'import "lib"\nfrom "sub/user" import *\nx = lib_func()\n');
+        expect(numberOf(reExported, 'x')).toBe(1);
     });
 
     test('8. nested namespace import does not shadow a variable', async () => {
@@ -369,14 +389,15 @@ describe('mixed namespace and from imports', () => {
         expect(numberOf(visitor, 'y')).toBe(1);
     });
 
-    test('9. nested wildcard import does not widen a specific import', async () => {
+    test('9. nested wildcard import adds names next to a specific import', async () => {
         const visitor = await runOk(
             'from "lib" import lib_func\nfrom "sub/user" import *\nx = lib_func()\ny = user_func()\n');
         expect(numberOf(visitor, 'x')).toBe(1);
         expect(numberOf(visitor, 'y')).toBe(1);
 
-        await expectFails('from "lib" import lib_func\nfrom "sub/user" import *\nx = lib_func2()\n',
-            'Function not found: lib_func2()');
+        const reExported = await runOk(
+            'from "lib" import lib_func\nfrom "sub/user" import *\nx = lib_func2()\n');
+        expect(numberOf(reExported, 'x')).toBe(2);
     });
 
     // As in Python, the statement that binds `selflib` last decides what it is.
@@ -415,7 +436,8 @@ describe('mixed namespace and from imports', () => {
         const visitor = await runOk(
             'import "selflib"\nfrom "./selflib" import selflib\nx = selflib()\n');
         expect(numberOf(visitor, 'x')).toBe(3);
-        expect([...visitor.getScope().libraries.keys()]).toEqual(['selflib']);
+        expect(visitor.getImportedLibraries()).toHaveLength(1);
+        expect(visitor.getScope().libraries.has('selflib')).toBe(false);
     });
 
     test('10. function named after its library - nested file imports it first', async () => {
@@ -513,6 +535,227 @@ describe('mixed namespace and from imports', () => {
         expect(numberOf(visitor, 'x')).toBe(1);
         expect(numberOf(visitor, 'y')).toBe(1);
         expectReadFromCache(visitor);
+    });
+
+    // mod_outer imports mod_mid, which imports mod_inner.
+    const memberChains: [string, string, number][] = [
+        ['function of a nested library',
+            'import "mod_mid"\nx = mod_mid.mod_inner.inner_func()\n', 2],
+        ['variable of a nested library',
+            'import "mod_mid"\nx = mod_mid.mod_inner.inner_value\n', 6],
+        ['function three libraries deep',
+            'import "mod_outer"\nx = mod_outer.mod_mid.mod_inner.inner_func()\n', 2],
+        ['property of a library variable',
+            'import "mod_outer"\nx = mod_outer.part.value\n', 10000],
+        ['nested library from a specific import',
+            'from "mod_mid" import mod_inner\nx = mod_inner.inner_func()\n', 2],
+        ['nested library from a wildcard import',
+            'from "mod_mid" import *\nx = mod_inner.inner_func()\n', 2],
+    ];
+
+    test.each(memberChains)('17. library member chain - %s', async (_label, script, expected) => {
+        // The second run reads the libraries from the cache.
+        for (let i = 0; i < 2; i++) {
+            const visitor = await runOk(script, true);
+            expect(numberOf(visitor, 'x')).toBe(expected);
+        }
+    });
+
+    test('17. library member chain - missing member', async () => {
+        await expectFails('import "mod_mid"\nx = mod_mid.mod_inner.nope()\n',
+            'mod_mid.mod_inner.nope');
+        await expectFails('import "mod_mid"\nx = mod_mid.mod_inner.nope\n',
+            'mod_mid.mod_inner.nope');
+
+        // A nested library does not expose the members of the outer one.
+        await expectFails('import "mod_mid"\nx = mod_mid.mod_inner.mid_func()\n',
+            'mod_mid.mod_inner.mid_func');
+    });
+
+    test.each([
+        ['specific', 'from "mod_inner" import inner_func\n'],
+        ['wildcard', 'from "mod_inner" import *\n'],
+    ])('18. a later %s import keeps the namespace', async (_label, fromImport) => {
+        const script = `import "mod_inner"\n${fromImport}`
+            + 'x = mod_inner.inner_func()\ny = inner_func()\nz = mod_inner.inner_value\n';
+
+        for (let i = 0; i < 2; i++) {
+            const visitor = await runOk(script, true);
+            expect(numberOf(visitor, 'x')).toBe(2);
+            expect(numberOf(visitor, 'y')).toBe(2);
+            expect(numberOf(visitor, 'z')).toBe(6);
+        }
+    });
+
+    test('18. a from import does not bind the library name', async () => {
+        await expectFails('from "mod_inner" import inner_func\nx = mod_inner.inner_func()\n',
+            'Function not found: mod_inner.inner_func()');
+    });
+
+    test('18. a from import keeps an earlier symbol named after the library', async () => {
+        const visitor = await runOk(
+            'from "mod_rival" import mod_inner\nfrom "mod_inner" import inner_func\n'
+            + 'x = mod_inner()\ny = inner_func()\n');
+        expect(numberOf(visitor, 'x')).toBe(9);
+        expect(numberOf(visitor, 'y')).toBe(2);
+    });
+
+    test('18. hiding an imported namespace does not affect its library', async () => {
+        // mod_mid still has to reach its own mod_inner.
+        const visitor = await runOk(
+            'from "mod_mid" import *\nfrom "mod_rival" import mod_inner\n'
+            + 'x = mod_inner()\ny = mid_func()\n');
+        expect(numberOf(visitor, 'x')).toBe(9);
+        expect(numberOf(visitor, 'y')).toBe(2);
+    });
+
+    test('19. a wildcard import skips a variable starting with _', async () => {
+        await expectFails('from "private_lib" import *\nx = _hidden\n', '_hidden');
+    });
+
+    test('19. a wildcard import skips a function starting with _', async () => {
+        await expectFails('from "private_lib" import *\nx = _hidden_func()\n', '_hidden_func');
+    });
+
+    test('19. names starting with _ are reachable explicitly', async () => {
+        const visitor = await runOk('import "private_lib"\n'
+            + 'from "private_lib" import _hidden, _hidden_func\n'
+            + 'a = _hidden\nb = _hidden_func()\n'
+            + 'c = private_lib._hidden\nd = private_lib._hidden_func()\n');
+        expect(numberOf(visitor, 'a')).toBe(5);
+        expect(numberOf(visitor, 'b')).toBe(7);
+        expect(numberOf(visitor, 'c')).toBe(5);
+        expect(numberOf(visitor, 'd')).toBe(7);
+    });
+
+    test('20. assigning through a namespace rebinds the library variable', async () => {
+        const visitor = await runOk('import "private_lib"\n'
+            + 'from "private_lib" import shown\nprivate_lib.shown = 9\n'
+            + 'x = private_lib.shown\ny = private_lib.get_shown()\nz = shown\n');
+        expect(numberOf(visitor, 'x')).toBe(9);
+        expect(numberOf(visitor, 'y')).toBe(9);
+
+        // The earlier `from` import keeps the value it copied.
+        expect(numberOf(visitor, 'z')).toBe(6);
+    });
+
+    test('20. assigning an imported name does not change the library', async () => {
+        const visitor = await runOk('import "private_lib"\n'
+            + 'from "private_lib" import *\nshown = 9\n'
+            + 'x = private_lib.shown\ny = get_shown()\n');
+        expect(numberOf(visitor, 'x')).toBe(6);
+        expect(numberOf(visitor, 'y')).toBe(6);
+    });
+
+    test('19. a wildcard import skips a library starting with _', async () => {
+        await expectFails('from "private_mod_user" import *\nx = _private_mod.value\n',
+            '_private_mod');
+    });
+
+    test('19. a library starting with _ is reachable explicitly', async () => {
+        const visitor = await runOk('import "private_mod_user"\n'
+            + 'from "private_mod_user" import _private_mod\n'
+            + 'x = _private_mod.value\ny = private_mod_user._private_mod.value\n');
+        expect(numberOf(visitor, 'x')).toBe(3);
+        expect(numberOf(visitor, 'y')).toBe(3);
+    });
+
+    test('20. assigning a property of a library component', async () => {
+        const visitor = await runOk('import "mod_outer"\n'
+            + 'mod_outer.part.value = 22k\nx = mod_outer.part.value\n');
+        expect(numberOf(visitor, 'x')).toBe(22000);
+    });
+
+    test('20. assigning a variable of a nested library', async () => {
+        const visitor = await runOk('import "mod_mid"\nimport "mod_inner"\n'
+            + 'mod_mid.mod_inner.inner_value = 9\n'
+            + 'x = mod_inner.inner_value\ny = mod_mid.mod_inner.inner_value\n');
+        expect(numberOf(visitor, 'x')).toBe(9);
+        expect(numberOf(visitor, 'y')).toBe(9);
+    });
+
+    test('20. assigning an array item of a library', async () => {
+        const visitor = await runOk('import "private_lib"\n'
+            + 'private_lib.items[0] = 9\nx = private_lib.first_item()\n');
+        expect(numberOf(visitor, 'x')).toBe(9);
+    });
+});
+
+describe('two files importing each other', () => {
+    beforeEach(() => {
+        removeCacheDirs();
+    });
+
+    afterAll(() => {
+        removeCacheDirs();
+    });
+
+    /*
+     * cycle_a imports cycle_b and cycle_b imports cycle_a. The import that
+     * closes the loop is rejected, which fails the outer import. Python
+     * would load both files instead.
+     */
+    test.each([
+        ['cycle_a first', 'import "cycle_a"\nimport "cycle_b"\n', 'cycle_a', 'cycle_b'],
+        ['cycle_b first', 'import "cycle_b"\nimport "cycle_a"\n', 'cycle_b', 'cycle_a'],
+    ])('1. a circular import is an error - %s', async (_label, imports, first, second) => {
+        const { hasError, error, visitor, reportedErrors } = await runImportScript(
+            imports + 'x = cycle_a.a_func()\ny = cycle_b.b_func()\n');
+        expect(hasError).toBe(true);
+        expect(String(error)).toContain(`Failed to import: ${first}`);
+        expect(reportedErrors).toEqual([
+            'Import failed due to circular import',
+            `Failed to import: ${second}`,
+        ]);
+
+        // Neither file finishes its top-level code.
+        expect(countPrints(visitor, 'top-level of cycle_a runs')).toBe(0);
+        expect(countPrints(visitor, 'top-level of cycle_b runs')).toBe(0);
+    });
+});
+
+/*
+ * These record current behaviour that differs from Python. Update a test when
+ * the feature it covers is added.
+ */
+describe('known differences from Python imports', () => {
+    beforeEach(() => {
+        removeCacheDirs();
+    });
+
+    afterAll(() => {
+        removeCacheDirs();
+    });
+
+    // All of these are valid in Python.
+    test.each([
+        ['import after a statement', 'x = 1\nimport "lib"\n'],
+        ['import inside a function', 'def f():\n    import "lib"\n    return 1\nx = f()\n'],
+        ['import inside an if', 'if true:\n    import "lib"\n'],
+        ['import with an alias', 'import "lib" as other\n'],
+        ['from import with an alias', 'from "lib" import lib_func as other\n'],
+        ['several libraries in one import', 'import "lib", "selflib"\n'],
+        ['parentheses around imported names', 'from "lib" import (lib_func, lib_func2)\n'],
+    ])('1. unsupported syntax - %s', async (_label, script) => {
+        const { hasError } = await runImportScript(script);
+        expect(hasError).toBe(true);
+    });
+
+    test('2. a nested path does not bind its folder name', async () => {
+        // Python's `import sub.user` binds `sub`; here only `user` is bound.
+        const { hasError, error } = await runImportScript(
+            'import "sub/user"\nx = sub.user.user_func()\n');
+        expect(hasError).toBe(true);
+        expect(String(error)).toContain('sub.user.user_func');
+    });
+
+    test('3. a library path is relative to the importing file', async () => {
+        // sub/inner.cst imports "lib", which is sub/lib.cst and not lib.cst.
+        const { hasError, error, visitor } = await runImportScript('import "sub/inner"\n');
+        expect(error).toBeNull();
+        expect(hasError).toBe(false);
+        expect(countPrints(visitor, subLibMsg)).toBe(1);
+        expect(countPrints(visitor, libMsg)).toBe(0);
     });
 });
 

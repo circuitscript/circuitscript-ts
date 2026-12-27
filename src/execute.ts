@@ -28,7 +28,8 @@ import { AnyReference, CFunction, CFunctionEntry, CFunctionResult, CallableParam
     ComponentUnitDefinition, 
     DeclaredReference, 
     Direction,
-    ImportedLibrary} from './objects/types.js';
+    ImportedLibrary,
+    LibraryBinding} from './objects/types.js';
 import { Wire, WireSegment } from './objects/Wire.js';
 import { Logger } from './logger.js';
 import { Frame } from './objects/Frame.js';
@@ -141,6 +142,10 @@ export class ExecutionContext {
         index: number,
         funcCallIndex: Map<ParserRuleContext, number>
     }>();
+
+    // Used during lazy loading of functions
+    trackFirstDefinedFunction = false;
+    firstDefinedFunction:CFunctionEntry | null = null;
 
     constructor({
         name,
@@ -1379,55 +1384,47 @@ export class ExecutionContext {
     createFunction(namespace: string, functionName: string, __runFunc: CFunction,
         source?: ParserRuleContext, uniqueId?: string): CFunctionEntry {
 
-        // Check if the function already exists and if it is a lazy loaded function
         const functionEntry = new CFunctionEntry(
             namespace, functionName, __runFunc,
             source,
             uniqueId,
         );
-        const functionPath = functionEntry.getFunctionPath();
+        
+        // Remove any previous symbol use, variables or functions, etc.
+        this.scope.clearSymbol(functionName);
 
-        if (this.scope.functions.has(functionPath)) {
-            this.log(`function: ${functionPath} already exists`);
+        this.scope.functions.set(functionName, functionEntry);
+        this.log(`defined function: ${functionName}`);
 
-            const existingEntry = getOrThrow(this.scope.functions, functionPath, "function");
-            if (existingEntry.lazyLoaded) {
-                this.log(`updating lazy function: ${functionPath}`);
+        this.__functionCache.set(functionName, __runFunc);
 
-                // update the entry instead
-                existingEntry.execute = __runFunc;
-                existingEntry.source = source;
-            } else {
-                this.log(`function is already defined: ${functionName}`);
-                this.warnLogger.add(WarningStage.Execution, WarningCode.FunctionRedefined,
-                    `Function is already defined: ${functionName}`, { ctx: source });
-                // throw new RuntimeExecutionError('Function is already defined');
-            }
-        } else {
-            this.scope.functions.set(functionPath, functionEntry);
-            this.log(`defined new function: ${functionPath}`);
+        if (this.trackFirstDefinedFunction){
+            this.trackFirstDefinedFunction = false;
+            this.firstDefinedFunction = functionEntry;
         }
 
-        // Remove variable if it has the same name as function name.
-        if (this.scope.variables.has(functionName)) {
-            this.scope.variables.delete(functionName);
-        }
-            
-        this.__functionCache.set(functionPath, __runFunc);
         return functionEntry;
     }
 
-    createFunctionLazyLoaded(namespace:string, functionName: string, uniqueId: string): CFunctionEntry {
+    createFunctionLazyLoaded(namespace: string, functionName: string, 
+        uniqueId: string, filePath: string): CFunctionEntry {
         const functionEntry = new CFunctionEntry(
             namespace, functionName, null, null, uniqueId
         );
-        const functionPath = functionEntry.getFunctionPath();
+
         functionEntry.lazyLoaded = true;
+        functionEntry.filePath = filePath;
 
-        this.scope.functions.set(functionPath, functionEntry);
-        this.__functionCache.set(functionPath, null);
+        if (this.scope.functions.has(functionName)) {
+            this.log(`function: ${functionName} already exists. Will be redefined.`);
+        }
 
-        this.log(`defined new function with lazy flag: ${functionPath}`);
+        this.scope.clearSymbol(functionName);
+
+        this.scope.functions.set(functionName, functionEntry);
+        this.__functionCache.set(functionName, null);
+
+        this.log(`defined new function with lazy flag: ${functionName}`);
         return functionEntry;
     }
 
@@ -1494,9 +1491,7 @@ export class ExecutionContext {
         // TODO: idName will not resolve due to different naming
         // format of instances
         let isComponentInstance = context.scope.instances.has(idName);
-
-        const functionPath = `${context.namespace}${idName}`;
-        const functionExists = context.hasFunction(functionPath);
+        const functionExists = context.hasFunction(idName);
 
         if (isLibrary || isVariable || isComponentInstance || functionExists) {
             let useValue: any = null;
@@ -1514,7 +1509,7 @@ export class ExecutionContext {
                 useValue = context.scope.instances.get(idName);
                 referenceType = ReferenceTypes.instance;
             } else if (functionExists) {
-                useValue = context.getFunction(functionPath);
+                useValue = context.getFunction(idName);
                 referenceType = ReferenceTypes.function;
             } else if (isLibrary) {
                 useValue = binding!.library;
@@ -1539,47 +1534,24 @@ export class ExecutionContext {
 
         // Check functions merged in by `from ... import`; later
         // imports have precedence.
-        const merged = this.findLibrarySpecifiedSymbol(context, idName);
-        if (merged !== null) {
-            return merged;
-        }
+        // const merged = this.findLibrarySpecifiedSymbol(context, idName);
+        // if (merged !== null) {
+        //     return merged;
+        // }
 
         return this.referenceNotFound(idName, trailers);
     }
-
-    /**
-     * Finds `idName` among the functions/symbols merged into `context` by
-     * `from ... import`. Later imports win.
-     */
-    private findLibrarySpecifiedSymbol(context: ExecutionContext,
-        idName: string): DeclaredReference | null {
-        const bindings = Array.from(context.scope.libraries.values()).reverse();
-        for (const binding of bindings) {
-            if (!binding.specifiesName(idName)) {
-                continue;
-            }
-            const { library } = binding;
-            const { context: libraryContext } = library;
-            const functionPath = `${libraryContext.namespace}${idName}`;
-            if (libraryContext.hasFunction(functionPath)) {
-                return new DeclaredReference({
-                    found: true,
-                    rootValue: library,
-                    value: libraryContext.getFunction(functionPath),
-                    type: ReferenceTypes.function,
-                    name: idName,
-                    trailerIndex: 1,
-                    trailers: [idName],
-                });
-            }
-        }
-        return null;
-    }
-
+    
     /**
      * Resolves property access chains (dot notation) on variables and component instances.
      * For variables, accesses properties directly. For component instances, resolves 
      * parameters from the component's parameter map or associated net parameters.
+     * 
+     * If property access is to a value, then the value is returned. If the 
+     * value is from an object, then objectValue will be set.
+     * 
+     * Otherwise if property access is an object, then the object is returned.
+     * The objectValue is set to the parent/holder of the object.
      * 
      * @param type - reference type for <item>
      */
@@ -1589,43 +1561,52 @@ export class ExecutionContext {
         let rootValue: any;
         let useValue = item;
 
+        let objectValue: any;
+
         if (trailers.length > 0) {
             rootValue = item;
             useValue = item;
 
             for (let i = 0; i < trailers.length; i++) {
-                if (useValue instanceof ClassComponent) {
-                    useValue = (useValue as ClassComponent).parameters.get(trailers[i]);
-                
-                } else if (useValue instanceof Net) {
-                    useValue = (useValue as Net).parameters.get(trailers[i]);
+                if (typeof useValue === "object") {
+                    objectValue = useValue;
+                }
 
-                } else if (useValue instanceof NetClass){
-                    useValue = (useValue as NetClass).parameters.get(trailers[i]);
+                if ((useValue instanceof ClassComponent)
+                    || (useValue instanceof Net)
+                    || (useValue instanceof NetClass)
+                ) {
+                    useValue = useValue.parameters.get(trailers[i]);
 
                 } else if (useValue instanceof ImportedLibrary) {
+                    this.log('resolving trailer, item is a library');
+
                     // Only handle a specific case for now..
-                    const funcName = trailers[0];
-                    const library = rootValue as ImportedLibrary;
+                    const symbolName = trailers[i];
+                    const library = useValue as ImportedLibrary;
+                    const libraryScope = library.context.scope;
 
-                    const functionPath = `${library.libraryNamespace}${funcName}`;
-                    if (library.context.hasFunction(functionPath)) {
-                        const foundFunc = library.context.getFunction(functionPath);
+                    if (libraryScope.variables.has(symbolName)) {
+                        type = ReferenceTypes.variable;
+                        useValue = libraryScope.variables.get(symbolName);
 
-                        return new AnyReference({
-                            found: true,
-                            type: ReferenceTypes.function,
-                            rootValue,
-                            trailers,
-                            trailerIndex: trailers.length,
-                            value: foundFunc,
-                        });
+                    } else if (libraryScope.functions.has(symbolName)) {
+                        type = ReferenceTypes.function;
+                        useValue = libraryScope.functions.get(symbolName);
+
+                    } else if (libraryScope.libraries.has(symbolName)) {
+                        type = ReferenceTypes.library;
+                        useValue = (libraryScope.libraries.get(symbolName) as LibraryBinding).library;
+
+                        // Update the root value to the new library object.
+                        this.log('resolving trailer, changing root value to library: ' + useValue.libraryName);
+                    } else {
+                        // Not found
+                        useValue = undefined;
+                        break;
                     }
-
-                    // Not a library member
-                    useValue = undefined;
-                    break;
                 } else {
+                    // Handle objects
                     useValue = useValue[trailers[i]];
                 }
             }
@@ -1643,6 +1624,7 @@ export class ExecutionContext {
             trailers,
             trailerIndex: trailers.length,
             value: useValue,
+            objectValue: objectValue,
         });
     }
 
@@ -1693,11 +1675,11 @@ export class ExecutionContext {
         // }
 
         if (__runFunc === null && functionEntry.lazyLoaded) {
-            this.log(`load lazy function: ${functionEntry.getFunctionPath()}`);
+            this.log(`load lazy function: ${functionEntry.name}`);
             // Function is not loaded yet!
-            functionEntry.lazyLoader !== null && functionEntry.lazyLoader();
+            functionEntry.lazyLoader !== null && functionEntry.lazyLoader(functionEntry);
 
-            this.log(`done loading lazy function: ${functionEntry.getFunctionPath()}, replacing execute method`);
+            this.log(`done loading lazy function: ${functionEntry.name}, replacing execute method`);
 
             // functionEntry should be updated with execute function
             __runFunc = functionEntry.execute;
@@ -1717,7 +1699,7 @@ export class ExecutionContext {
 
             this.scope.functionCounter.set(__runFunc, functionCallIndex + 1);
 
-            this.log(`call function '${functionName}', netNamespace: ${netNamespace}, componentNamespace: ${componentNamespace}`);
+            this.log(`call function '${functionName}, netNamespace: ${netNamespace}, componentNamespace: ${componentNamespace}`);
 
             const functionResult = __runFunc(
                 functionParams,

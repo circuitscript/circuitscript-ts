@@ -27,6 +27,12 @@ export function serializeLibraryScope(
 
     scope.functions.forEach((entry) => {
 
+        if (entry.namespace !== entry.originalNamespace) {
+            // If namespace is not the same, then function is imported, so
+            // skip this.
+            return
+        }
+
         let useSource = '';
         let useTokenLine = 0;
         let useTokenColumn = 0;

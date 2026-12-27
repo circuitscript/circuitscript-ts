@@ -1583,6 +1583,23 @@ describe('imported file paths', () => {
     });
 });
 
+describe('function redefinition', () => {
+    // As in Python, a later def replaces the earlier one without a warning.
+    test.each([
+        ['last definition is used',
+            'def f():\n    return 1\n\ndef f():\n    return 2\n\nprint(f())\n',
+            ['2']],
+        ['each call uses the latest definition so far',
+            'def f():\n    return 1\n\nprint(f())\n\ndef f():\n    return 2\n\nprint(f())\n',
+            ['1', '2']],
+    ])('%s', async (_description, script, expected) => {
+        const { hasError, visitor } = await runScript(script);
+        expect(hasError).toBe(false);
+        expect(visitor.printStream).toStrictEqual(expected);
+        expect(visitor.getWarnings()).toEqual([]);
+    });
+});
+
 describe('import function precedence', () => {
     // shared() returns 1 in lib_a and 2 in lib_b; only_a() = 10, only_b() = 20.
     const scriptPath = '__tests__/testData/parseData/importPrecedence/main.cst';
@@ -1662,7 +1679,7 @@ from "lib_a" import shared
 from "lib_b" import *
 from "lib_a" import only_a
 print(shared())
-`)).toStrictEqual(['1']);
+`)).toStrictEqual(['2']);
     });
 
     test('a namespace-only re-import also moves the library', async () => {
@@ -1671,7 +1688,7 @@ from "lib_a" import *
 from "lib_b" import *
 import "lib_a"
 print(shared())
-`)).toStrictEqual(['1']);
+`)).toStrictEqual(['2']);
     });
 });
 

@@ -1,0 +1,4 @@
+from "std" import *
+import "mod_mid"
+
+part = res(10k)

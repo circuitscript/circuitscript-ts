@@ -45,6 +45,7 @@ export enum WarningCode {
     FrameUnknownProperty = 'frame-unknown-property',
     ComponentNamespaceAnnotationIgnored = 'component-namespace-annotation-ignored',
     ComponentNamespaceAnnotationInvalid = 'component-namespace-annotation-invalid',
+    // No longer emitted: a later def replaces the earlier one. Kept for consumers.
     FunctionRedefined = 'function-redefined',
     CopyIgnored = 'copy-ignored',
     PartConditionUnsupportedKey = 'part-condition-unsupported-key',

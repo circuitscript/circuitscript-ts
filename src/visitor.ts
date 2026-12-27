@@ -85,9 +85,12 @@ import { PinDefinition, PinId, PinIdType } from './objects/PinDefinition.js';
 import { PinNameNumberer } from './objects/PinNameTemplate.js';
 import { AllPinTypes, normalizePinType, PinTypes, resolvePinType } from './objects/PinTypes.js';
 import { ExecutionScope, PropertyTreeKey, SequenceItem } from './objects/ExecutionScope.js';
-import { AnyReference, CFunctionOptions, CallableParameter, ComplexType, ComponentPin, 
+import { AnyReference, CFunctionEntry, CFunctionOptions, CallableParameter, ComplexType, ComponentPin, 
     ComponentPinNet, ComponentPinNetPair, ComponentUnitDefinition, 
     CtxReference, DeclaredReference, Direction, FunctionDefinedParameter, 
+    ImportFunctionHandling, 
+    ImportedLibrary, 
+    LibraryBinding, 
     ParseSymbolType, 
     UndeclaredReference } from './objects/types.js';
 import { BusMainPinName, ColorScheme, ComponentTypes, Defaults, ValidSubtypes, Delimiter1, FrameType, GlobalDocumentName, NetSubtypes,
@@ -2393,7 +2396,7 @@ export class ParserVisitor extends BaseVisitor {
 
     visitFunction_def_expr = (ctx: Function_def_exprContext): void => {
         const functionName = ctx.ID().getText();
-        
+
         // TODO: include the filepath
         const uniqueFunctionID = '__._' + assertDefined(ctx.start, "Missing start token").line + '_' 
             + assertDefined(ctx.start, "Missing start token").column + '_' + functionName + '_' + this.environment.hashStringSHA256(ctx.getText());
@@ -2481,6 +2484,9 @@ export class ParserVisitor extends BaseVisitor {
         const functionEntry = this.getExecutor().createFunction(
             this.getExecutor().namespace, functionName, __runFunc,
             ctx, uniqueFunctionID);
+
+        // Set file path to where function is defined.
+        functionEntry.filePath = this.getCurrentFile();
 
         const localVariables: string[] = [];
 
@@ -3853,6 +3859,105 @@ export class ParserVisitor extends BaseVisitor {
         return {
             frameComponent
         };
+    }
+
+    protected importIntoScope(importedLibrary: ImportedLibrary, 
+        importHandling: ImportFunctionHandling, 
+        specificImports: string[]): void {
+
+        this.log(`importing into scope: ${importHandling}`);
+        if (importHandling === ImportFunctionHandling.SpecificImport) {
+            this.log(`specific imports:  ${specificImports.join(' ')}`);
+        }
+
+        const importScope = importedLibrary.context.scope;
+        const scope = this.getScope();
+        const executionContext = this.getExecutor();
+        const namespace = executionContext.namespace;
+
+        // Import everything
+        if (importHandling === ImportFunctionHandling.WildCardImport) {
+            // Copy all variables and functions
+            for (const [key, value] of importScope.variables) {
+                if (key.startsWith('_')) continue;
+
+                scope.clearSymbol(key);
+                scope.setVariable(key, value);
+                this.log(`import variable: ${key}`);
+            }
+
+            for (const [key, value] of importScope.functions) {
+                if (key.startsWith('_')) continue;
+                
+                scope.clearSymbol(key);
+                const copiedFuncEntry = 
+                    this.importFunctionIntoScope(value, importScope, scope, namespace);
+
+                this.log(`import function: ${copiedFuncEntry.name}`);
+            }
+
+            for (const [key, value] of importScope.libraries) {
+                if (key.startsWith('_')) continue;
+
+                scope.clearSymbol(key);
+                scope.libraries.set(key, value);
+            }
+
+        } else if (importHandling === ImportFunctionHandling.SpecificImport) {
+            // Check both variables and functions for now
+            specificImports.forEach(name => {
+
+                let found = false;
+                if (importScope.variables.has(name)) {
+                    found = true;
+                    scope.clearSymbol(name);
+                    scope.setVariable(name, importScope.variables.get(name));
+                    this.log(`import variable: ${name}`);
+                }
+
+                if (!found && importScope.functions.has(name)) {
+                    found = true;
+                    scope.clearSymbol(name);
+
+                    const funcEntry = importScope.functions.get(name) as CFunctionEntry;
+                    const copiedFuncEntry =
+                        this.importFunctionIntoScope(funcEntry, importScope, scope, namespace);
+
+                    this.log(`import function: ${copiedFuncEntry.name}`);
+                }
+
+                if (!found && importScope.libraries.has(name)) {
+                    found = true;
+                    scope.clearSymbol(name);
+
+                    scope.libraries.set(name,
+                        importScope.libraries.get(name) as LibraryBinding);
+                }
+
+                if (!found) {
+                    // Symbol not found, then throw an exception
+                    throw `Failed to find import: ${name}`;
+                }
+            });
+        }
+    }
+
+    private importFunctionIntoScope(funcEntry: CFunctionEntry,
+        importScope: ExecutionScope,
+        scope: ExecutionScope,
+        scopeNamespace: string): CFunctionEntry {
+
+        const copiedFuncEntry = funcEntry.clone();
+
+        // Update the namespace.
+        copiedFuncEntry.namespace = scopeNamespace;
+
+        scope.functions.set(copiedFuncEntry.name, copiedFuncEntry);
+        scope.functionCounter.set(
+            copiedFuncEntry.execute,
+            importScope.functionCounter.get(copiedFuncEntry.execute) ?? 0);
+
+        return copiedFuncEntry;
     }
 
     private createComponentFromGraphics(

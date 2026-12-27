@@ -1,0 +1,4 @@
+import "mod_inner"
+
+def mid_func():
+    return mod_inner.inner_func()
