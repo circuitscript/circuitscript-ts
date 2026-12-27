@@ -97,6 +97,29 @@ function numberOf(visitor: ParserVisitor, name: string): number {
     return visitor.dumpVariables().get(name).toNumber();
 }
 
+// Runs a script that must succeed and returns its visitor.
+async function runOk(script: string, useCache = false): Promise<ParserVisitor> {
+    const { hasError, error, visitor } = await runImportScript(script, useCache);
+    expect(error).toBeNull();
+    expect(hasError).toBe(false);
+    return visitor;
+}
+
+async function expectFails(script: string, message: string): Promise<void> {
+    const { hasError, error } = await runImportScript(script);
+    expect(hasError).toBe(true);
+    expect(String(error)).toContain(message);
+}
+
+// Asserts that every library in the last run was read from the cache.
+function expectReadFromCache(visitor: ParserVisitor): void {
+    const libraries = visitor.getImportedLibraries();
+    expect(libraries.length).toBeGreaterThan(0);
+    libraries.forEach(library => {
+        expect(library.writeToCache).toBe(false);
+    });
+}
+
 describe('import de-duplication by resolved path', () => {
     beforeEach(() => {
         removeCacheDirs();
@@ -290,29 +313,6 @@ describe('mixed namespace and from imports', () => {
     afterAll(() => {
         removeCacheDirs();
     });
-
-    // Runs a script that must succeed and returns its visitor.
-    async function runOk(script: string, useCache = false): Promise<ParserVisitor> {
-        const { hasError, error, visitor } = await runImportScript(script, useCache);
-        expect(error).toBeNull();
-        expect(hasError).toBe(false);
-        return visitor;
-    }
-
-    async function expectFails(script: string, message: string): Promise<void> {
-        const { hasError, error } = await runImportScript(script);
-        expect(hasError).toBe(true);
-        expect(String(error)).toContain(message);
-    }
-
-    // Asserts that every library in the last run was read from the cache.
-    function expectReadFromCache(visitor: ParserVisitor): void {
-        const libraries = visitor.getImportedLibraries();
-        expect(libraries.length).toBeGreaterThan(0);
-        libraries.forEach(library => {
-            expect(library.writeToCache).toBe(false);
-        });
-    }
 
     const namespaceThenSpecific =
         'import "lib"\nfrom "lib" import lib_func\nx = lib.lib_func()\ny = lib_func()\n';
@@ -678,6 +678,93 @@ describe('mixed namespace and from imports', () => {
         const visitor = await runOk('import "private_lib"\n'
             + 'private_lib.items[0] = 9\nx = private_lib.first_item()\n');
         expect(numberOf(visitor, 'x')).toBe(9);
+    });
+});
+
+/*
+ * A library can define `__all__`, a list of the names `import *` copies. It
+ * replaces the rule that skips names starting with `_`.
+ */
+describe('__all__ controls wildcard imports', () => {
+    beforeEach(() => {
+        removeCacheDirs();
+    });
+
+    afterAll(() => {
+        removeCacheDirs();
+    });
+
+    const wildcard = 'from "all_lib" import *\n';
+
+    test('1. listed names are imported, with and without cache', async () => {
+        const script = wildcard
+            + 'a = listed\nb = _listed_private\nc = listed_func()\n'
+            + 'd = lib_func()\ne = mod_inner.inner_func()\n';
+
+        for (let i = 0; i < 2; i++) {
+            const visitor = await runOk(script, true);
+            expect(numberOf(visitor, 'a')).toBe(1);
+            expect(numberOf(visitor, 'b')).toBe(2);
+            // Reads `unlisted`, which stays visible inside the library.
+            expect(numberOf(visitor, 'c')).toBe(3);
+            expect(numberOf(visitor, 'd')).toBe(1);
+            expect(numberOf(visitor, 'e')).toBe(2);
+
+            if (i === 1) {
+                expectReadFromCache(visitor);
+            }
+        }
+    });
+
+    test.each([
+        ['variable', 'x = unlisted\n', 'unlisted'],
+        ['function', 'x = unlisted_func()\n', 'unlisted_func'],
+        ['function the library imported', 'x = lib_func2()\n', 'lib_func2'],
+        ['library the library imported', 'x = mod_mid.mid_func()\n', 'mod_mid'],
+        ['__all__ itself', 'x = __all__\n', '__all__'],
+    ])('2. an unlisted name is not imported - %s', async (_label, usage, message) => {
+        await expectFails(wildcard + usage, message);
+    });
+
+    test('3. an unlisted name does not replace a name of the importer', async () => {
+        const visitor = await runOk('from "_private_mod" import value\n'
+            + 'from "all_empty" import *\nx = value\n');
+        expect(numberOf(visitor, 'x')).toBe(3);
+    });
+
+    test('4. unlisted names are reachable explicitly', async () => {
+        const visitor = await runOk('import "all_lib"\n'
+            + 'from "all_lib" import unlisted, unlisted_func\n'
+            + 'a = unlisted\nb = unlisted_func()\n'
+            + 'c = all_lib.unlisted\nd = all_lib.unlisted_func()\n');
+        expect(numberOf(visitor, 'a')).toBe(3);
+        expect(numberOf(visitor, 'b')).toBe(5);
+        expect(numberOf(visitor, 'c')).toBe(3);
+        expect(numberOf(visitor, 'd')).toBe(5);
+    });
+
+    test('5. an empty list imports nothing', async () => {
+        await expectFails('from "all_empty" import *\nx = value\n', 'value');
+    });
+
+    test('6. a listed name the library does not define is an error', async () => {
+        await expectFails('from "all_missing" import *\n', 'missing_name');
+    });
+
+    test('6. an undefined listed name only affects a wildcard import', async () => {
+        const visitor = await runOk('import "all_missing"\n'
+            + 'from "all_missing" import value\nx = value\ny = all_missing.value\n');
+        expect(numberOf(visitor, 'x')).toBe(1);
+        expect(numberOf(visitor, 'y')).toBe(1);
+    });
+
+    test('7. __all__ does not carry over to a library that imports it', async () => {
+        const visitor = await runOk('from "all_chain" import *\nx = own\ny = listed\n');
+        expect(numberOf(visitor, 'x')).toBe(7);
+        expect(numberOf(visitor, 'y')).toBe(1);
+
+        await expectFails('from "all_chain" import *\nx = _listed_private\n',
+            '_listed_private');
     });
 });
 

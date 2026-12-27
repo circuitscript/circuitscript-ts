@@ -1,0 +1,4 @@
+# Has no __all__ of its own, so the `_` rule applies to its names.
+from "all_lib" import *
+
+own = 7

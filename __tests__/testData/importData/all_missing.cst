@@ -1,0 +1,3 @@
+__all__ = ["value", "missing_name"]
+
+value = 1

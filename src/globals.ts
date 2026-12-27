@@ -278,3 +278,5 @@ export enum RefdesAssignmentMode {
 }
 
 export const RefdesModes: RefdesAssignmentMode[] = Object.values(RefdesAssignmentMode);
+
+export const PythonImportAllVariable = '__all__';

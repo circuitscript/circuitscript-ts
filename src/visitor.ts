@@ -97,7 +97,8 @@ import { BusMainPinName, ColorScheme, ComponentTypes, Defaults, ValidSubtypes, D
     ModuleContainsKeyword, NoNetText, ParamKeys, RefdesFileSuffix, ReferenceTypes, SymbolPinSide,
     ValidPinSides,
     WireAutoDirection,
-    defaultPinIdTextSize, RefdesAssignmentMode, RefdesModes, GeneratedNetPrefix} from './globals.js';
+    defaultPinIdTextSize, RefdesAssignmentMode, RefdesModes, GeneratedNetPrefix,
+    PythonImportAllVariable} from './globals.js';
 import { isHorizontalAlign, isRightAngle } from './render/geometry.js';
 import { BlockTypes } from "./objects/BlockTypes.js";
 import { assertDefined, getOrThrow, getLinePositionAsString, unwrapValue } from "./utils.js";
@@ -3877,30 +3878,72 @@ export class ParserVisitor extends BaseVisitor {
 
         // Import everything
         if (importHandling === ImportFunctionHandling.WildCardImport) {
+
+            let allVariable: string[] | null = null;
+            // Check if there is __all__ variable first
+            if (importScope.variables.has(PythonImportAllVariable)) {
+                allVariable = importScope.variables.get(PythonImportAllVariable) as string[];
+                if (!Array.isArray(allVariable)) {
+                    throw new RuntimeExecutionError(`Invalid ${PythonImportAllVariable}`);
+                }
+            }
+
+            const importedSymbols: string[] = [];
+
             // Copy all variables and functions
             for (const [key, value] of importScope.variables) {
-                if (key.startsWith('_')) continue;
+                if ((allVariable !== null && allVariable.indexOf(key) === -1)
+                    || (allVariable === null && key.startsWith('_'))
+                ) {
+                    continue;
+                }
 
                 scope.clearSymbol(key);
                 scope.setVariable(key, value);
+                importedSymbols.push(key);
+
                 this.log(`import variable: ${key}`);
             }
 
             for (const [key, value] of importScope.functions) {
-                if (key.startsWith('_')) continue;
+                if ((allVariable !== null && allVariable.indexOf(key) === -1)
+                    || (allVariable === null && key.startsWith('_'))
+                ) {
+                    continue;
+                }
                 
                 scope.clearSymbol(key);
                 const copiedFuncEntry = 
                     this.importFunctionIntoScope(value, importScope, scope, namespace);
 
+                importedSymbols.push(key);
                 this.log(`import function: ${copiedFuncEntry.name}`);
             }
 
             for (const [key, value] of importScope.libraries) {
-                if (key.startsWith('_')) continue;
+                if ((allVariable !== null && allVariable.indexOf(key) === -1)
+                    || (allVariable === null && key.startsWith('_'))
+                ) {
+                    continue;
+                }
 
                 scope.clearSymbol(key);
                 scope.libraries.set(key, value);
+                importedSymbols.push(key);
+
+                this.log(`import library: ${key}`);
+            }
+
+            // Check invalid symbols in the __all__ array
+            if (allVariable !== null){
+                const missing = allVariable.filter(item => {
+                    return (importedSymbols.indexOf(item) === -1);
+                });
+
+                if (missing.length > 0){
+                    const missingItems = missing.join(", ");
+                    throw new RuntimeExecutionError(`Invalid import for ${PythonImportAllVariable}: ${missingItems}`);
+                }
             }
 
         } else if (importHandling === ImportFunctionHandling.SpecificImport) {
