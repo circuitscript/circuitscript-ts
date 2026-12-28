@@ -1,0 +1,9 @@
+from "std" import *
+
+def part():
+    return res(10k)
+
+if __name__ == "__main__":
+    at net("A")
+    add part()
+    to net("B")

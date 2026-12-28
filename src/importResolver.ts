@@ -43,19 +43,19 @@ export function getImportCandidatePaths(name: string,
     return [relPath, environment.getRelativeToDefaultLibs(useName)];
 }
 
-/** Name an import binds to: the trimmed import string without a trailing `.cst`. */
-export function getImportBindingName(name: string): string {
-    const trimmed = name.trim();
-    return trimmed.endsWith('.cst') ? trimmed.slice(0, -'.cst'.length) : trimmed;
-}
-
 /**
- * Name a resolved import binds to in the importing scope: the file's basename
- * without `.cst`, so `./lib`, `lib.cst`, `../lib` and `sub/lib` all bind `lib`.
+ * Library name for an import string: leading `./` and a trailing `.cst`
+ * removed, folders kept (`./lib` -> `lib`, `sub/main.cst` -> `sub/main`).
  */
-export function getBindingNameForFile(environment: NodeScriptEnvironment,
-    filePath: string): string {
-    return environment.basename(filePath, '.cst');
+export function getImportBindingName(name: string): string {
+    let trimmed = name.trim();
+    while (trimmed.startsWith('./')) {
+        trimmed = trimmed.slice('./'.length);
+    }
+    
+    const result = trimmed.endsWith('.cst') 
+        ? trimmed.slice(0, -'.cst'.length) : trimmed;
+    return result.replaceAll("/", ".");
 }
 
 /**

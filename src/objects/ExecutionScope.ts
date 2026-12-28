@@ -10,6 +10,7 @@ import { Net } from './Net.js';
 import { CFunction, CFunctionEntry, 
     ComponentPinWireId, 
     LibraryBinding, 
+    LibraryPlaceholder, 
     ValueType } from './types.js';
 import { LayoutDirection } from '../globals.js';
 import { BlockTypes } from "./BlockTypes.js";
@@ -56,9 +57,12 @@ export class ExecutionScope {
     presetLocalVariables: string[] = [];
 
     /* One binding per library, recording how this scope imports it. Keyed by
-       the file's basename, or by its file path when another library holds
-       that name. */
+       the dotted import name (`sub/lib` -> `sub.lib`). */
     libraries: Map<string, LibraryBinding> = new Map();
+
+    /* Namespace imports by dotted name, with a placeholder for each leading
+       part that is not a library itself (`sub` for `sub.lib`). */
+    libraryNamespaces: Map<string, LibraryBinding | LibraryPlaceholder> = new Map();
     
     // Import statements made in this scope, in order (used by the cache IR)
     importStatements: SerializedExpression[] = [];

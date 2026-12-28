@@ -1,4 +1,4 @@
-import "../selflib"
+from "../selflib" import other
 
 def selflib_user_func():
-    return selflib.other()
+    return other()

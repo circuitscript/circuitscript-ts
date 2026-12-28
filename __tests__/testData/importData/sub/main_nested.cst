@@ -1,0 +1,12 @@
+module_name = __name__
+demo_ran = 0
+
+def get_name():
+    return __name__
+
+def get_value():
+    return 5
+
+if __name__ == "__main__":
+    demo_ran = 1
+    print("demo of main_lib runs")

@@ -8,7 +8,7 @@ import Big from "big.js";
 import { BaseVisitor } from "./BaseVisitor.js";
 import { ExecutionContext } from "./execute.js";
 import { HighImpedanceValue, HIGH_IMPEDANCE, NumericValue, numeric, resolveToNumericValue } from "./objects/NumericValue.js";
-import { AnyReference, CallableParameter, CFunctionEntry, ImportedLibrary, NetTypes } from "./objects/types.js";
+import { AnyReference, CallableParameter, CFunctionEntry, ImportedLibrary, LibraryPlaceholder, NetTypes } from "./objects/types.js";
 import { assertDefined, getOrThrow, unwrapValue } from "./utils.js";
 import { RuntimeExecutionError, ScenarioRuntimeError } from "./errors.js";
 import { ComponentTypes, DefinedFunctionName, GlobalDocumentName } from "./globals.js";
@@ -974,7 +974,7 @@ function toString(obj: any): string {
         return obj.toString();
     } else if (obj instanceof CFunctionEntry){
         return obj.toString();
-    } else if (obj instanceof ImportedLibrary){
+    } else if (obj instanceof ImportedLibrary || obj instanceof LibraryPlaceholder){
         return `[library: ${obj.libraryName}]`;
     } else if (obj instanceof ClassComponent) {
         return `[component: ${obj.instanceName}]`;

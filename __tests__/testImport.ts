@@ -3,8 +3,9 @@
  * namespace and `from ... import` styles for the same library.
  */
 
-import { existsSync, rmSync } from 'fs';
+import { existsSync, readFileSync, rmSync } from 'fs';
 import { CharStream, CommonTokenStream } from 'antlr4ng';
+import { ComponentTypes } from '../src/globals.js';
 import { MainLexer } from '../src/lexer.js';
 import { CircuitScriptParser } from '../src/antlr/CircuitScriptParser.js';
 import { ParserVisitor } from '../src/visitor.js';
@@ -222,6 +223,42 @@ describe('import de-duplication by resolved path', () => {
         expect(hasError).toBe(false);
         expect(countPrints(visitor, libMsg)).toBe(1);
     });
+
+    /*
+     * A namespace import binds the name from its own statement, not the
+     * spelling a nested file used when it loaded the library first.
+     */
+    test.each([
+        // sub/user.cst imports "../lib", which binds `...lib`.
+        ['parent folder path', 'from "sub/user" import *\nimport "lib"\nx = lib.lib_func()\n',
+            1, 'lib'],
+        ['another spelling', 'from "sub/user" import *\nimport "./lib.cst"\nx = lib.lib_func()\n',
+            1, 'lib'],
+        // nested/ns_user.cst imports "chain_c", which binds `chain_c`.
+        ['folder path', 'from "nested/ns_user" import *\nimport "nested/chain_c"\n'
+            + 'x = nested.chain_c.c_func()\n', 100, 'nested.chain_c'],
+    ])('12. a nested file imports the library first - %s',
+        async (_label, script, expected, bindingName) => {
+            // The second run reads the libraries from the cache.
+            for (let i = 0; i < 2; i++) {
+                const visitor = await runOk(script, true);
+                expect(numberOf(visitor, 'x')).toBe(expected);
+                expect(visitor.getScope().libraries.has(bindingName)).toBe(true);
+
+                // Each file is loaded once.
+                const paths = visitor.getImportedLibraries().map(lib => lib.libraryFilePath);
+                expect(new Set(paths).size).toBe(paths.length);
+            }
+        });
+
+    test('12. a nested file keeps the name it bound', async () => {
+        // ns_func() reads `chain_c` from nested/ns_user.cst's own scope.
+        const visitor = await runOk('import "nested/chain_c"\nfrom "nested/ns_user" import ns_func\n'
+            + 'x = nested.chain_c.c_func()\ny = ns_func()\n');
+        expect(numberOf(visitor, 'x')).toBe(100);
+        expect(numberOf(visitor, 'y')).toBe(100);
+        expect(visitor.getScope().libraries.has('chain_c')).toBe(false);
+    });
 });
 
 describe('library functions resolving their own imports', () => {
@@ -273,7 +310,7 @@ describe('library functions resolving their own imports', () => {
 
     test('3. a namespace import keeps the names of the library private', async () => {
         const { hasError, error, visitor } = await runImportScript(
-            'import "nested/chain_a"\nx = chain_a.b_func()\n');
+            'import "nested/chain_a"\nx = nested.chain_a.b_func()\n');
         expect(error).toBeNull();
         expect(hasError).toBe(false);
         expect(numberOf(visitor, 'x')).toBe(110);
@@ -299,7 +336,7 @@ describe('library functions resolving their own imports', () => {
         expect(hasError).toBe(false);
 
         const resistors = visitor.getScope().getInstances()
-            .filter(c => c.instanceName.startsWith('--.[nested/comp_lib].'))
+            .filter(c => c.instanceName.startsWith('--.[nested.comp_lib].'))
             .map(c => c.instanceName);
         expect(resistors).toHaveLength(1);
     });
@@ -441,7 +478,7 @@ describe('mixed namespace and from imports', () => {
     });
 
     test('10. function named after its library - nested file imports it first', async () => {
-        // sub/selflib_user.cst imports "../selflib" before main does.
+        // sub/selflib_user.cst imports from "../selflib" before main does.
         const visitor = await runOk('from "sub/selflib_user" import *\n'
             + 'import "selflib"\nfrom "selflib" import selflib\n'
             + 'x = selflib()\ny = selflib_user_func()\n');
@@ -466,10 +503,29 @@ describe('mixed namespace and from imports', () => {
         expect(numberOf(reversed, 'y')).toBe(4);
     });
 
-    test('14. a nested path binds its basename', async () => {
-        const visitor = await runOk('import "sub/user"\nx = user.user_func()\n');
+    // As in Python's `import sub.user`, the folder is part of the name.
+    test('14. a nested path binds its dotted path', async () => {
+        const visitor = await runOk('import "sub/user"\nx = sub.user.user_func()\n');
         expect(numberOf(visitor, 'x')).toBe(1);
-        expect([...visitor.getScope().libraries.keys()]).toEqual(['user']);
+        expect([...visitor.getScope().libraries.keys()]).toEqual(['sub.user']);
+
+        await expectFails('import "sub/user"\nx = user.user_func()\n',
+            'user.user_func');
+    });
+
+    test('14. two libraries in the same folder share its name', async () => {
+        const visitor = await runOk('import "sub/user"\nimport "sub/lib"\n'
+            + 'x = sub.user.user_func()\n');
+        expect(numberOf(visitor, 'x')).toBe(1);
+        expect([...visitor.getScope().libraries.keys()]).toEqual(['sub.user', 'sub.lib']);
+    });
+
+    test('14. a dotted path is reachable inside a function', async () => {
+        const visitor = await runOk('import "sub/user"\n'
+            + 'def f():\n    return sub.user.user_func()\n'
+            + 'x = sub.user.user_func()\ny = f()\n');
+        expect(numberOf(visitor, 'x')).toBe(1);
+        expect(numberOf(visitor, 'y')).toBe(1);
     });
 
     test('15. same basename, different files', async () => {
@@ -477,12 +533,14 @@ describe('mixed namespace and from imports', () => {
         const visitor = await runOk('from "lib" import *\nimport "sub/lib"\nx = lib_func()\n');
         expect(numberOf(visitor, 'x')).toBe(1);
 
-        const binding = visitor.getScope().libraries.get('lib');
+        const binding = visitor.getScope().libraries.get('sub.lib');
         expect(binding?.library.libraryFilePath).toContain('sub/lib.cst');
 
-        // `lib` is now sub/lib.cst, which has no lib_func.
-        await expectFails('import "lib"\nimport "sub/lib"\nx = lib.lib_func()\n',
-            'Function not found: lib.lib_func()');
+        // `lib` and `sub.lib` are separate bindings.
+        const both = await runOk('import "lib"\nimport "sub/lib"\nx = lib.lib_func()\n');
+        expect(numberOf(both, 'x')).toBe(1);
+        expect(both.getScope().libraries.get('lib')?.library.libraryFilePath)
+            .not.toContain('sub/');
     });
 
     test('16. a local def hides a namespace of the same name', async () => {
@@ -768,6 +826,115 @@ describe('__all__ controls wildcard imports', () => {
     });
 });
 
+/*
+ * `__name__` is set in the top-level scope of each file: "__main__" for the
+ * script being run, and the dotted import name for an import.
+ */
+describe('__name__ and the __main__ check', () => {
+    beforeEach(() => {
+        removeCacheDirs();
+    });
+
+    afterAll(() => {
+        removeCacheDirs();
+    });
+
+    const demoMsg = 'demo of main_lib runs';
+
+    function readImportData(name: string): string {
+        return readFileSync(`__tests__/testData/importData/${name}`, { encoding: 'utf8' });
+    }
+
+    // Runs twice, the second time with every library read from the cache.
+    async function expectPrints(script: string, expected: string[]): Promise<void> {
+        for (let i = 0; i < 2; i++) {
+            const visitor = await runOk(script, true);
+            expect(visitor.printStream).toEqual(expected.map(item => `"${item}"`));
+
+            if (i === 1) {
+                expectReadFromCache(visitor);
+            }
+        }
+    }
+
+    test('1. __name__ is "__main__" in the script being run', async () => {
+        const visitor = await runOk('def f():\n    return __name__\n'
+            + 'print(__name__)\nprint(f())\n');
+        expect(visitor.printStream).toEqual(['"__main__"', '"__main__"']);
+    });
+
+    test('2. the __main__ block runs when the file is run directly', async () => {
+        const visitor = await runOk(readImportData('main_lib.cst'));
+        expect(countPrints(visitor, demoMsg)).toBe(1);
+        expect(numberOf(visitor, 'demo_ran')).toBe(1);
+    });
+
+    test.each([
+        ['namespace', 'import "main_lib"\nx = main_lib.demo_ran\ny = main_lib.get_value()\n'],
+        ['specific', 'from "main_lib" import demo_ran, get_value\nx = demo_ran\ny = get_value()\n'],
+        ['wildcard', 'from "main_lib" import *\nx = demo_ran\ny = get_value()\n'],
+    ])('3. the __main__ block is skipped by a %s import', async (_label, script) => {
+        for (let i = 0; i < 2; i++) {
+            const visitor = await runOk(script, true);
+            expect(countPrints(visitor, demoMsg)).toBe(0);
+            expect(numberOf(visitor, 'x')).toBe(0);
+            expect(numberOf(visitor, 'y')).toBe(5);
+
+            if (i === 1) {
+                expectReadFromCache(visitor);
+            }
+        }
+    });
+
+    test('4. an imported file sees its own name', async () => {
+        await expectPrints('import "main_lib"\n'
+            + 'print(main_lib.module_name)\nprint(main_lib.__name__)\n',
+            ['main_lib', 'main_lib']);
+    });
+
+    // The last print checks that the call leaves the script's own name alone.
+    test.each([
+        ['namespace', 'import "main_lib"\nprint(main_lib.get_name())\nprint(__name__)\n'],
+        ['specific', 'from "main_lib" import get_name\nprint(get_name())\nprint(__name__)\n'],
+        ['wildcard', 'from "main_lib" import *\nprint(get_name())\nprint(__name__)\n'],
+    ])('5. a library function reads the name of its own file - %s import',
+        async (_label, script) => {
+            await expectPrints(script, ['main_lib', '__main__']);
+        });
+
+    test('6. each file in a chain of imports has its own name', async () => {
+        await expectPrints('import "main_user"\nprint(main_user.user_name)\n'
+            + 'print(main_user.get_user_name())\nprint(main_user.get_inner_name())\n'
+            + 'print(main_user.main_lib.__name__)\nprint(__name__)\n',
+            ['main_user', 'main_user', 'main_lib', 'main_lib', '__main__']);
+    });
+
+    // The import path without `./` and `.cst`; folders are kept.
+    test.each([
+        ['./main_lib', 'main_lib', 'main_lib'],
+        ['main_lib.cst', 'main_lib', 'main_lib'],
+        ['sub/main_nested', 'sub.main_nested', 'sub.main_nested'],
+    ])('7. the name is the import path without ./ and .cst - %s', async (path, binding, name) => {
+        await expectPrints(`import "${path}"\nprint(${binding}.module_name)\n`, [name]);
+    });
+
+    test('8. a circuit in the __main__ block is only added when run directly', async () => {
+        const countParts = (visitor: ParserVisitor): number =>
+            visitor.getScope().getInstances()
+                .filter(c => c.typeProp === ComponentTypes.resistor).length;
+
+        const direct = await runOk(readImportData('main_circuit.cst'));
+        expect(countParts(direct)).toBe(1);
+
+        const imported = await runOk('import "main_circuit"\n');
+        expect(countParts(imported)).toBe(0);
+
+        // The definitions in the file can still be used.
+        const used = await runOk('import "main_circuit"\nadd main_circuit.part()\n');
+        expect(countParts(used)).toBe(1);
+    });
+});
+
 describe('two files importing each other', () => {
     beforeEach(() => {
         removeCacheDirs();
@@ -828,12 +995,15 @@ describe('known differences from Python imports', () => {
         expect(hasError).toBe(true);
     });
 
-    test('2. a nested path does not bind its folder name', async () => {
-        // Python's `import sub.user` binds `sub`; here only `user` is bound.
+    test('2. a namespace import of a parent folder binds no usable name', async () => {
+        /*
+         * sub/parent_ns_user.cst has `import "../lib"`, which binds
+         * `...lib`. Python's `from .. import lib` would bind `lib`.
+         */
         const { hasError, error } = await runImportScript(
-            'import "sub/user"\nx = sub.user.user_func()\n');
+            'from "sub/parent_ns_user" import *\nx = parent_ns_func()\n');
         expect(hasError).toBe(true);
-        expect(String(error)).toContain('sub.user.user_func');
+        expect(String(error)).toContain('lib.lib_func');
     });
 
     test('3. a library path is relative to the importing file', async () => {

@@ -29,7 +29,8 @@ import { AnyReference, CFunction, CFunctionEntry, CFunctionResult, CallableParam
     DeclaredReference, 
     Direction,
     ImportedLibrary,
-    LibraryBinding} from './objects/types.js';
+    LibraryBinding,
+    LibraryPlaceholder} from './objects/types.js';
 import { Wire, WireSegment } from './objects/Wire.js';
 import { Logger } from './logger.js';
 import { Frame } from './objects/Frame.js';
@@ -1486,6 +1487,9 @@ export class ExecutionContext {
         const isLibrary = binding !== undefined
             && binding.namespaceImport;
 
+        const isLibraryPlaceholder = 
+            context.scope.libraryNamespaces.get(idName) !== undefined;
+
         let isVariable = context.scope.variables.has(idName);
 
         // TODO: idName will not resolve due to different naming
@@ -1493,7 +1497,8 @@ export class ExecutionContext {
         let isComponentInstance = context.scope.instances.has(idName);
         const functionExists = context.hasFunction(idName);
 
-        if (isLibrary || isVariable || isComponentInstance || functionExists) {
+        if (isLibrary || isLibraryPlaceholder 
+            || isVariable || isComponentInstance || functionExists) {
             let useValue: any = null;
             let referenceType: ReferenceTypes = ReferenceTypes.unknown;
 
@@ -1514,6 +1519,9 @@ export class ExecutionContext {
             } else if (isLibrary) {
                 useValue = binding!.library;
                 referenceType = ReferenceTypes.library;
+            } else if (isLibraryPlaceholder){
+                useValue = context.scope.libraryNamespaces.get(idName);
+                referenceType = ReferenceTypes.library;
             }
 
             const tmpReference = this.resolveTrailers(
@@ -1531,14 +1539,7 @@ export class ExecutionContext {
                 trailers,
             });
         }
-
-        // Check functions merged in by `from ... import`; later
-        // imports have precedence.
-        // const merged = this.findLibrarySpecifiedSymbol(context, idName);
-        // if (merged !== null) {
-        //     return merged;
-        // }
-
+        
         return this.referenceNotFound(idName, trailers);
     }
     
@@ -1604,6 +1605,18 @@ export class ExecutionContext {
                         // Not found
                         useValue = undefined;
                         break;
+                    }
+                } else if (useValue instanceof LibraryPlaceholder){
+                    // Resolve the next placeholder
+                    const libraryNamespace = [useValue.libraryName, trailers[i]].join('.');
+                    if (this.scope.libraryNamespaces.has(libraryNamespace)) {
+                        useValue = this.scope.libraryNamespaces.get(libraryNamespace);
+                        if (useValue instanceof LibraryBinding) {
+                            useValue = useValue.library;
+                        }
+                    } else {
+                        // Handle objects
+                        useValue = useValue[trailers[i]];
                     }
                 } else {
                     // Handle objects

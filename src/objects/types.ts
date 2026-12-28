@@ -457,6 +457,12 @@ export class LibraryBinding {
     }
 }
 
+/** A leading part of a dotted library name, such as `sub` in `sub.lib`. */
+export class LibraryPlaceholder {
+
+    constructor(public libraryName: string) { };
+}
+
 /**
  * Determines handling of functions within the import/library.
  */

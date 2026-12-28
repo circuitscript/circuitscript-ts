@@ -77,6 +77,17 @@ frame "t" column layout:
         expect(undefinedSymbols).toEqual([]);
     });
 
+    test('__name__ is not reported as an undefined symbol', async () => {
+        const result = await undefinedOf(`
+def f():
+    return __name__
+
+if __name__ == "__main__":
+    x = f()
+`);
+        expect(result).toEqual([]);
+    });
+
     test('pre: block variables are not reported as undefined symbols', async () => {
         const positive = await undefinedOf(`
 def mk():
@@ -416,11 +427,23 @@ describe('mixed imports with nested files', () => {
         ['function named after its library, specific first',
             'from "selflib" import selflib\nimport "selflib"\ny = selflib.other()\n',
             []],
-        ['another spelling binds the basename',
+        ['another spelling binds the same name',
             'import "./selflib"\nx = selflib.other()\n',
             []],
-        ['a nested path binds its basename',
+        ['a nested path binds its folder name',
+            'import "sub/user"\nx = sub.user.user_func()\n',
+            []],
+        ['a nested path does not bind its basename',
             'import "sub/user"\nx = user.user_func()\n',
+            ['--.user']],
+        ['a namespace import after a nested file loaded the library',
+            'from "sub/user" import *\nimport "lib"\nx = lib.lib_func()\n',
+            []],
+        ['a parent folder path binds no usable name',
+            'from "sub/parent_ns_user" import *\nx = parent_ns_func()\n',
+            ['--.[sub.parent_ns_user].parent_ns_func_sym.lib']],
+        ['__name__ is defined in an imported file',
+            'import "main_lib"\nx = main_lib.get_name()\n',
             []],
     ];
 

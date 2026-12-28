@@ -38,10 +38,12 @@ import { CallableParameter as CallableArgument, ComplexType,
     NewContextOptions,
     ImportFunctionHandling as ImportFunctionHandling,
     ComponentPinNetPair,
-    CFunctionEntry} from "./objects/types.js";
+    CFunctionEntry,
+    LibraryPlaceholder} from "./objects/types.js";
 import { CommonTokenStream, ParserRuleContext } from 'antlr4ng';
 import { BaseNamespace, DefinedFunctionName, DoubleDelimiter1, GlobalDocumentName, ParamKeys, 
-    ReferenceTypes, TrailerArrayIndex, DefaultMaxNetRenameAttempts } from './globals.js';
+    ReferenceTypes, TrailerArrayIndex, DefaultMaxNetRenameAttempts, 
+    PythonNameVariable} from './globals.js';
 import { assertDefined, getOrThrow, isReference, unwrapValue as unwrapValue } from "./utils.js";
 import { WarningCode, WarningStage } from "./objects/warnings.js";
 import { WarnLogger } from "./objects/WarnLogger.js";
@@ -55,7 +57,7 @@ import { computeContentHash } from './cache/hash.js';
 import { readCache, writeCache } from './cache/storage.js';
 import { serializeLibraryScope } from './cache/serializer.js';
 import { deserializeLibraryScope } from './cache/deserializer.js';
-import { getBindingNameForFile, getImportBindingName, getImportCandidatePaths, resolveAllImportFilepaths } from './importResolver.js';
+import { getImportBindingName, getImportCandidatePaths, resolveAllImportFilepaths } from './importResolver.js';
 import { SerializedExpression } from './cache/types.js';
 import { Frame, FrameParamKeys } from './objects/Frame.js';
 import { Wire } from './objects/Wire.js';
@@ -228,6 +230,8 @@ export class BaseVisitor extends CircuitScriptParserVisitor<unknown> {
             'rules': defaultRules,
             'sim': {},
         });
+
+        scope.setVariable(PythonNameVariable, '__main__')
         
         linkBuiltInFunctions(this.builtInContext, this);
             
@@ -1581,11 +1585,15 @@ export class BaseVisitor extends CircuitScriptParserVisitor<unknown> {
         }
     }
 
-    private bindImport(library: ImportedLibrary,
+    /**
+     * `bindingName` comes from the import statement being run, not from
+     * `library.libraryName`, which keeps the spelling of the first import of
+     * the file (`../lib` binds `...lib`, `lib` binds `lib`).
+     */
+    private bindImport(library: ImportedLibrary, bindingName: string,
         handling: ImportFunctionHandling, names: string[]): void {
-        const { libraries } = this.getScope();
-        const bindingName = getBindingNameForFile(this.environment,
-            library.libraryFilePath);
+        const scope = this.getScope();
+        const { libraries } = scope;
 
         let binding: LibraryBinding | undefined;
         for (const [key, item] of libraries) {
@@ -1598,8 +1606,24 @@ export class BaseVisitor extends CircuitScriptParserVisitor<unknown> {
         binding ??= new LibraryBinding(library);
 
         if (binding && handling === ImportFunctionHandling.NamespaceImport) {
-            this.getScope().clearSymbol(bindingName);
+            scope.clearSymbol(bindingName);
             libraries.set(bindingName, binding);
+
+            const parts = bindingName.split(".");
+            const tmp = [];
+            for (const part of parts) {
+                tmp.push(part);
+                const namespace = tmp.join(".");
+
+                // If the namespace is not defined, then go ahead to set
+                // a placeholder first.
+                if (!scope.libraryNamespaces.has(namespace)) {
+                    scope.libraryNamespaces.set(namespace,
+                        new LibraryPlaceholder(namespace));
+                }
+            }
+
+            scope.libraryNamespaces.set(bindingName, binding);
 
             binding.namespaceImport = true;
         }
@@ -1613,9 +1637,10 @@ export class BaseVisitor extends CircuitScriptParserVisitor<unknown> {
         name = name.trim();
 
         // Namespace and libraryName; `name` stays as written for path lookup
-        // and error messages. The scope binding name comes from the resolved
-        // file (see bindImport).
+        // and error messages.
         const libName = getImportBindingName(name);
+        this.log(`handle import file: ${libName}`);
+
         const fromFile = this.filePathStack.length > 0
             ? this.getCurrentFile() : this.environment.getCurrentFile();
         const candidates = getImportCandidatePaths(name, this.environment, fromFile);
@@ -1653,7 +1678,7 @@ export class BaseVisitor extends CircuitScriptParserVisitor<unknown> {
                 this.log('import already');
                 const { importedLibrary } = importAlready;
 
-                this.bindImport(importedLibrary, importHandling, specificImports);
+                this.bindImport(importedLibrary, libName, importHandling, specificImports);
 
                 // File might have already been imported, so go ahead to check
                 // the import handling and add on if needed.
@@ -1692,6 +1717,9 @@ export class BaseVisitor extends CircuitScriptParserVisitor<unknown> {
             hasError,
             hasParseError,
             pathExists,
+
+            // Start tracking the imported library. This is used to 
+            // check for circular imports.
             importedLibrary: undefined,
             loaded: false,
         };
@@ -1729,6 +1757,8 @@ export class BaseVisitor extends CircuitScriptParserVisitor<unknown> {
                 // Try to load from cache before running the full parse+visit pipeline
                 let loadedFromCache = false;
                 let contentHash = '';
+
+                importContext.scope.setVariable(PythonNameVariable, libName)
 
                 if (this.enableCachedImportsRead) {
                     try {
@@ -1805,7 +1835,7 @@ export class BaseVisitor extends CircuitScriptParserVisitor<unknown> {
                 }
 
                 // Add the imported library into the scope.
-                this.bindImport(importedLibrary, importHandling, specificImports);
+                this.bindImport(importedLibrary, libName, importHandling, specificImports);
 
                 try {
                     this.importIntoScope(importedLibrary, importHandling, specificImports);
@@ -1849,6 +1879,8 @@ export class BaseVisitor extends CircuitScriptParserVisitor<unknown> {
 
         newImportedFile.importedLibrary = importedLibrary;
         newImportedFile.loaded = true;
+
+        this.log(`done handle import file: ${libName}`);
         return newImportedFile;
     }
 

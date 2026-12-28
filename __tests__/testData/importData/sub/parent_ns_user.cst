@@ -1,0 +1,4 @@
+import "../lib"
+
+def parent_ns_func():
+    return lib.lib_func()

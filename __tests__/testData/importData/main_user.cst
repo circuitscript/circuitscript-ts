@@ -1,0 +1,10 @@
+import "main_lib"
+
+# Read after the import, so it must not be left at the name of main_lib.
+user_name = __name__
+
+def get_user_name():
+    return __name__
+
+def get_inner_name():
+    return main_lib.get_name()

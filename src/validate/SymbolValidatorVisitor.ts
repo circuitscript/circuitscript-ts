@@ -32,10 +32,10 @@ import { cloneSymbol, SymbolTableItem, SymbolTableItemDefined } from "./SymbolTa
 import { SymbolTable } from "./SymbolTable.js";
 import { BaseVisitor } from "../BaseVisitor.js";
 import { FrameModifiers } from "../objects/Frame.js";
-import { SymbolValidatorContext } from "../globals.js";
+import { PythonNameVariable, SymbolValidatorContext } from "../globals.js";
 import { AllPinTypes } from "../objects/PinTypes.js";
 import { assertDefined } from "../utils.js";
-import { getBindingNameForFile } from "../importResolver.js";
+import { getImportBindingName } from "../importResolver.js";
 
 /**
  * @class SymbolValidatorVisitor
@@ -170,6 +170,14 @@ export class SymbolValidatorVisitor extends BaseVisitor {
                     "<builtIn>", // Builtin function does not have a file defined.
                     this.getRootExecutor(),
                     atomId, {});
+            } else if (atomId === PythonNameVariable && !this.localAssignmentOnly
+                && this.symbolTable.searchParentContext(executor, atomId) === null) {
+                /* The runtime sets `__name__` in the top-level scope of every
+                   file. Skipped when collecting a function's local variables,
+                   where it would hide the file's `__name__`. */
+                tmpSymbol = this.symbolTable.add("<builtIn>",
+                    this.getRootExecutor(), atomId, ParseSymbolType.Variable,
+                    { variableValue: null, trailers: [] }, null);
             } else {
                 const foundContext = this.symbolTable.searchParentContext(executor, atomId);
                 if (foundContext === null) {
@@ -232,9 +240,10 @@ export class SymbolValidatorVisitor extends BaseVisitor {
                 this.getCurrentFile(), this.getExecutor(), id,
                 assertDefined(ctx._libraryName, "Missing library name"));
         } else {
+            // `sub/user` binds `sub.user`; only the leading `sub` is a symbol.
+            const bindingName = getImportBindingName(id).split('.')[0];
             this.applyLibraryImports(importedLibrary, handling,
-                specifiedImports,
-                getBindingNameForFile(this.environment, importedLibrary.libraryFilePath),
+                specifiedImports, bindingName,
                 assertDefined(ctx._libraryName, "Missing library name"));
         }
     }
@@ -268,7 +277,7 @@ export class SymbolValidatorVisitor extends BaseVisitor {
         bindingName: string, token: Token): void {
         const executor = this.getExecutor();
 
-        // Namespace imports bind the file's basename (`lib` for `./lib`, `sub/lib`).
+        // Namespace imports bind the first part of the dotted import name.
         if (handling === ImportFunctionHandling.NamespaceImport) {
             if (/^[A-Za-z_]\w*$/.test(bindingName)
                 && !(this.symbolTable.exists(executor, bindingName)
