@@ -70,6 +70,9 @@ const BUS_LABEL_JUSTIFY: Record<number, string[]> = {
     270: ['right', 'bottom'],
 };
 
+/** Distance between text lines in KiCad, as a multiple of the font size. */
+const KiCadLinePitch = 1.62;
+
 /** Format a number for KiCad output: up to 4 decimal places, no trailing zeros */
 function mm(v: number): string {
     return parseFloat(v.toFixed(4)).toString();
@@ -564,66 +567,50 @@ export class KiCadSchGenerator {
             const transformed = feat as Textbox;
             const [ax, ay] = transformed.getLabelPosition();
 
-            // Compute kicadAngle accounting for flip and rotation.
-            // In Flatten.js Y-up space: flipX reflects θ → 180-θ, flipY reflects θ → -θ.
-            // KiCad negates the angle (Y-up lib space vs Y-down schematic space).
-            const styleAngle = label.style?.angle?.toNumber() ?? 0;
-            // The symbol is rotated and then mirrored; the label angle logic
-            // below is written for mirror-then-rotate, so use the equivalent
-            // pre-flip angle (see SymbolGraphic.drawLabels).
-            const symbolAngle = Geometry.preFlipAngle(angle, flipX, flipY);
-            const totalAngle = styleAngle + symbolAngle;
-            let kicadAngle: number;
-            if (flipX !== 0 && flipY !== 0) {
-                kicadAngle = 180 - totalAngle;
-            } else if (flipX !== 0) {
-                kicadAngle = totalAngle - 180;
-            } else if (flipY !== 0) {
-                kicadAngle = totalAngle;
-            } else {
-                kicadAngle = -totalAngle;
-            }
-            kicadAngle = ((kicadAngle % 360) + 360) % 360;
-
             const fontSizeMils = label.style?.fontSize?.toNumber() ?? 50;
             const fontSizeMM = fontSizeMils * 0.0254;
 
-            // Mirror the anchor/vanchor flipping logic from SymbolGraphic.drawLabels.
-            let anchor = label.style?.anchor ?? HorizontalAlign.Left;
-            let vanchor = label.style?.vanchor ?? VerticalAlign.Bottom;
-
-            // totalAngle already computed above; reuse it for direction detection.
-            const isRotation180 = Math.abs(totalAngle) === 180;
-            const isHorizontalLabel = totalAngle === 0 || totalAngle === 180;
-            const isVerticalLabel = totalAngle === 90 || totalAngle === -90;
-
-            // isRotation180: flip both anchor and vanchor (text is upside-down, so
-            // we conceptually flip it, matching drawLabels' flipTextAnchor / flipDominantBaseline).
-            if (isRotation180) {
-                if (anchor === HorizontalAlign.Left) anchor = HorizontalAlign.Right;
-                else if (anchor === HorizontalAlign.Right) anchor = HorizontalAlign.Left;
-                if (vanchor === VerticalAlign.Top) vanchor = VerticalAlign.Bottom;
-                else if (vanchor === VerticalAlign.Bottom) vanchor = VerticalAlign.Top;
-            }
-
-            /**
-             *    Direction       | flipX                 | flipY
-             *    Horizontal      | if 1, flip anchor     | if 1, flip baseline
-             *    Vertical        | if 1, flip baseline   | if 1, flip anchor
-             */
-            if (anchor !== HorizontalAlign.Center &&
-                ((isHorizontalLabel && flipX !== 0) || (isVerticalLabel && flipY !== 0))) {
-                anchor = (anchor === HorizontalAlign.Left) ? HorizontalAlign.Right : HorizontalAlign.Left;
-            }
-            if (vanchor !== VerticalAlign.Center &&
-                ((isHorizontalLabel && flipY !== 0) || (isVerticalLabel && flipX !== 0))) {
-                vanchor = (vanchor === VerticalAlign.Top) ? VerticalAlign.Bottom : VerticalAlign.Top;
-            }
+            const { anchor, vanchor, kicadAngle } = this.textLayoutOf(label, angle, flipX, flipY);
 
             return { index, name: label.id, text: label.text,
                 x: ax.toNumber(), y: ay.toNumber(),
                 kicadAngle, fontSizeMM, anchor, vanchor };
         });
+    }
+
+    /**
+     * KiCad angle and justification that put a label on the same side of its
+     * anchor point as the SVG output. KiCad text is only horizontal (0) or
+     * vertical reading upwards (90), so the direction the text extends in is
+     * worked out on screen and expressed for one of these two angles.
+     */
+    private textLayoutOf(label: Textbox, angle: number, flipX: number, flipY: number):
+        { anchor: HorizontalAlign, vanchor: VerticalAlign, kicadAngle: number } {
+
+        const { anchor = HorizontalAlign.Left, vanchor = VerticalAlign.Bottom } = label.style ?? {};
+        const labelAngle = label.style?.angle?.toNumber() ?? 0;
+
+        // Direction from the anchor point to the text, Y-down
+        const along = anchor === HorizontalAlign.Left ? 1 : anchor === HorizontalAlign.Right ? -1 : 0;
+        const across = vanchor === VerticalAlign.Top ? 1 : vanchor === VerticalAlign.Bottom ? -1 : 0;
+
+        // Rotate by both angles (to the nearest 90), then mirror
+        const radians = Math.round((labelAngle + angle) / 90) * Math.PI / 2;
+        const cos = Math.round(Math.cos(radians));
+        const sin = Math.round(Math.sin(radians));
+        const dx = (along * cos - across * sin) * (flipX !== 0 ? -1 : 1);
+        const dy = (along * sin + across * cos) * (flipY !== 0 ? -1 : 1);
+
+        const isVertical = sin !== 0;
+        const [alongText, acrossText] = isVertical ? [-dy, dx] : [dx, dy];
+
+        return {
+            anchor: alongText > 0 ? HorizontalAlign.Left
+                : alongText < 0 ? HorizontalAlign.Right : HorizontalAlign.Center,
+            vanchor: acrossText > 0 ? VerticalAlign.Top
+                : acrossText < 0 ? VerticalAlign.Bottom : VerticalAlign.Center,
+            kicadAngle: isVertical ? 90 : 0,
+        };
     }
 
     /** KiCad field name of a label, or null if it is emitted as a text object. */
@@ -652,28 +639,34 @@ export class KiCadSchGenerator {
      * Build KiCad (text ...) nodes for non-field labels, for the lib_symbol body.
      */
     private buildLibraryTextNodes(rc: RenderComponent): N[] {
-        return this.textLabelsOf(rc)
-            .map(({ text, x, y, kicadAngle, fontSizeMM, anchor, vanchor }) => {
-                const justifyH = anchor === HorizontalAlign.Left ? 'left'
-                    : anchor === HorizontalAlign.Right ? 'right'
-                        : null;
-                const justifyV = vanchor === VerticalAlign.Top ? 'top'
-                    : vanchor === VerticalAlign.Bottom ? 'bottom'
-                        : null;
-                const justifyParts = [justifyH, justifyV].filter(Boolean) as string[];
+        return this.textLabelsOf(rc).map(label => {
+            const { text, x, y, fontSizeMM, anchor, vanchor, kicadAngle: angle } = label;
 
-                const effectsChildren: Array<N | RawAtom> = [
-                    n('font', n('size', raw(mm(fontSizeMM)), raw(mm(fontSizeMM))))
-                ];
-                // Always explicit: KiCad defaults to centered.
-                effectsChildren.push(n('justify', ...justifyParts.map(p => raw(p))));
+            /*
+             * KiCad does not apply the symbol orientation to the vertical
+             * justification of this text, so center it and move the position.
+             */
+            const lines = text.split('\n').length;
+            const height = fontSizeMM * (1 + (lines - 1) * KiCadLinePitch);
+            const shift = vanchor === VerticalAlign.Top ? height / 2
+                : vanchor === VerticalAlign.Bottom ? -height / 2 : 0;
+            const textX = angle === 90 ? x + shift : x;
+            const textY = angle === 90 ? y : y + shift;
 
-                // Lib symbol body is Y-up; negate y.
-                return n('text', text,
-                    n('at', raw(mm(x)), raw(mm(-y)), raw(kicadAngle)),
-                    n('effects', ...effectsChildren)
-                );
-            });
+            const effectsChildren: N[] = [
+                n('font', n('size', raw(mm(fontSizeMM)), raw(mm(fontSizeMM))))
+            ];
+            const justify = this.justifyParts(anchor, VerticalAlign.Center);
+            if (justify.length > 0) {
+                effectsChildren.push(n('justify', ...justify.map(p => raw(p))));
+            }
+
+            // Lib symbol body is Y-up; negate y.
+            return n('text', text,
+                n('at', raw(mm(textX)), raw(mm(-textY)), raw(angle)),
+                n('effects', ...effectsChildren)
+            );
+        });
     }
 
     /**
@@ -689,38 +682,15 @@ export class KiCadSchGenerator {
      * for use inside a symbol instance placement (with component origin added).
      */
     private buildPlacementProperties(rc: RenderComponent): N[] {
-        return this.buildProperties(rc, true, false, true);
+        return this.buildProperties(rc, true);
     }
 
-    /**
-     * Justification and angle of a field, from its canonical label. KiCad fields
-     * are only horizontal (0) or vertical (90), so text that reads downwards (270)
-     * is turned around and both justifications swap to keep it in the same area.
-     * Upside-down text (180) already has them swapped by transformedProperties.
-     */
-    private fieldLayoutOf({ anchor, vanchor, kicadAngle }:
-        { anchor: HorizontalAlign, vanchor: VerticalAlign, kicadAngle: number }):
-        { anchor: HorizontalAlign, vanchor: VerticalAlign, angle: number } {
-
-        const angle = kicadAngle % 180;
-        if (kicadAngle !== 270) return { anchor, vanchor, angle };
-
-        return {
-            anchor: anchor === HorizontalAlign.Left ? HorizontalAlign.Right
-                : anchor === HorizontalAlign.Right ? HorizontalAlign.Left : anchor,
-            vanchor: vanchor === VerticalAlign.Top ? VerticalAlign.Bottom
-                : vanchor === VerticalAlign.Bottom ? VerticalAlign.Top : vanchor,
-            angle,
-        };
-    }
-
-    private buildProperties(rc: RenderComponent, useComponentOrigin: boolean, canonical = false, ignoreLabelAngle=false): N[] {
+    private buildProperties(rc: RenderComponent, useComponentOrigin: boolean, canonical = false): N[] {
         const offsetX = useComponentOrigin ? rc.x.toNumber() : 0;
         const offsetY = useComponentOrigin ? rc.y.toNumber() : 0;
 
         // KiCad orients fields with the symbol, so store justification and angle untransformed
-        const fieldLayouts = rc.symbol instanceof SymbolCustom
-            ? this.transformedProperties(rc, true).map(label => this.fieldLayoutOf(label)) : null;
+        const fieldLayouts = this.transformedProperties(rc, true);
         const seenMpnFields = new Set<string>();
 
         return this.transformedProperties(rc, canonical)
@@ -736,9 +706,8 @@ export class KiCadSchGenerator {
                 return [{ ...label, propName, text }];
             })
             .map(label => {
-                const { propName, text, x, y, kicadAngle, fontSizeMM } = label;
-                const { anchor, vanchor, angle } = fieldLayouts?.[label.index]
-                    ?? { ...label, angle: ignoreLabelAngle ? 0 : kicadAngle };
+                const { propName, text, x, y, fontSizeMM } = label;
+                const { anchor, vanchor, kicadAngle: angle } = fieldLayouts[label.index];
 
                 // Map CircuitScript anchor/vanchor to KiCad justify terms.
                 const justifyH = anchor === HorizontalAlign.Left ? 'left'
@@ -1456,7 +1425,7 @@ export class KiCadSchGenerator {
         );
         const x = rc.x.toNumber();
         const y = rc.y.toNumber();
-        const usePlacementAngle = this.labelAngleFor(rc.symbol.drawing);
+        let usePlacementAngle = this.labelAngleFor(rc.symbol.drawing);
 
         // Derive anchor/vanchor from the transformed label properties (e.g. the "value" text).
         const props = this.transformedProperties(rc);
@@ -1465,6 +1434,9 @@ export class KiCadSchGenerator {
         let justifyH: string | null;
         let justifyV: string | null;
         if (valueProp) {
+            // KiCad pairs right justification with 180 and 270
+            usePlacementAngle = valueProp.kicadAngle
+                + (valueProp.anchor === HorizontalAlign.Right ? 180 : 0);
             justifyH = valueProp.anchor === HorizontalAlign.Left ? 'left'
                 : valueProp.anchor === HorizontalAlign.Right ? 'right'
                 : null; // center → omit (KiCad default)
