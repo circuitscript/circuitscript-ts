@@ -1975,6 +1975,15 @@ export class ParserVisitor extends BaseVisitor {
             dataResult = this.getExecutor().copyComponent(dataResult);
         }
 
+        if (dataResult instanceof SymbolDrawingCommands) {
+            const executor = this.getExecutor();
+            if (executor.graphicsComponentMap.has(dataResult)) {
+                dataResult = executor.graphicsComponentMap.get(dataResult) as ClassComponent;
+            } else {
+                dataResult = this.createComponentFromGraphics(dataResult, componentCtx);
+            }
+        }
+
         if (dataResult && dataResult instanceof ClassComponent) {
             // Modifiers will only affect the default component unit.
             const defaultUnit = dataResult.getUnit();
@@ -2028,14 +2037,6 @@ export class ParserVisitor extends BaseVisitor {
             });
         }
 
-        if (dataResult instanceof SymbolDrawingCommands) {
-            const executor = this.getExecutor();
-            if (executor.graphicsComponentMap.has(dataResult)) {
-                dataResult = executor.graphicsComponentMap.get(dataResult) as ClassComponent;
-            } else {
-                dataResult = this.createComponentFromGraphics(dataResult, componentCtx);
-            }
-        }
 
         let pinValue: PinId | null = null;
         const ctxPinSelectExpr = ctx.pin_select_expr();

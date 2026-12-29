@@ -192,7 +192,8 @@ describe('Render tests', () => {
 
         ['script131.cst', 'place_default frame param: unplaced parts, nets and ground still drawn'],
 
-        ['script149.cst', 'pin names with {} placeholder are auto-numbered']
+        ['script149.cst', 'pin names with {} placeholder are auto-numbered'],
+        ['script150.cst', 'component modifiers apply to create graphic components']
 
     ])('render - %s (%s)', async (scriptPath, title, extra = "") => {
         const { sheetFrames, documentVariable, componentPinNets } = await renderCommon(mainPath + scriptPath);

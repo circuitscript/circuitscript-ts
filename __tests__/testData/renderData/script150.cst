@@ -1,0 +1,31 @@
+# Test that component modifiers apply to `create graphic` components
+
+def arrow_dir():
+    arrow_size = 30
+    return create graphic(params):
+        line_width: 5
+        path: "M", params.offset_x, params.offset_y, \
+                "m", -arrow_size, -arrow_size,         \
+                "l", arrow_size, arrow_size,           \
+                "l", -arrow_size, arrow_size
+        hpin: 1, "1", "unspecified", 0, 0, 0, pin_only=true
+        params:
+            follow_wire_orientation: false
+            offset_x: 0
+            offset_y: 0
+
+at arrow_dir()
+wire right 100
+add arrow_dir() flip:"x"
+
+at arrow_dir() angle:90
+wire down 100
+add arrow_dir() angle:90
+
+at arrow_dir() angle:90
+wire down 100
+add arrow_dir() angle:90 flip:"y"
+
+at arrow_dir() flip:"x"
+wire right 100
+add arrow_dir()
