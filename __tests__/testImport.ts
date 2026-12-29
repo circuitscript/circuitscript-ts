@@ -11,6 +11,7 @@ import { CircuitScriptParser } from '../src/antlr/CircuitScriptParser.js';
 import { ParserVisitor } from '../src/visitor.js';
 import { BaseVisitor, OnErrorHandler, ImportFileResult } from '../src/BaseVisitor.js';
 import { parseFileWithVisitor, CircuitscriptParserErrorListener } from '../src/parser.js';
+import { getLibraryId } from '../src/importResolver.js';
 import { getTestEnvironment, ThrownScriptError } from './helpers.js';
 
 const scriptPath = '__tests__/testData/importData/main.cst';
@@ -18,6 +19,7 @@ const scriptPath = '__tests__/testData/importData/main.cst';
 const cacheDirs = [
     '__tests__/testData/importData/.cst.cache',
     '__tests__/testData/importData/sub/.cst.cache',
+    '__tests__/testData/importData/_hidden/.cst.cache',
 ];
 
 function removeCacheDirs(): void {
@@ -160,7 +162,7 @@ describe('import de-duplication by resolved path', () => {
         const lib = visitor.getScope().libraries.get('lib')?.library;
         expect(lib).toBeDefined();
         expect(lib!.libraryNamespace).toBe('--.[lib].');
-        expect(lib!.libraryName).toBe('lib');
+        expect(lib!.libraryId).toBe('lib');
     });
 
     test('5. nested import of the same file', async () => {
@@ -295,6 +297,62 @@ describe('library functions resolving their own imports', () => {
                 expect(error).toBeNull();
                 expect(hasError).toBe(false);
                 expect(visitor.printStream).toEqual(['100']);
+            }
+        });
+
+    // dotted_lib.cst imports "sub/user" and calls sub.user.user_func() in a function.
+    test.each(cacheModes)('6. a dotted path used inside a library function, %s',
+        async (_label, useCache, runs) => {
+            for (let i = 0; i < runs; i++) {
+                const specific = await runOk(
+                    'from "dotted_lib" import dotted_func\nx = dotted_func()\n', useCache);
+                expect(numberOf(specific, 'x')).toBe(1);
+
+                const namespace = await runOk(
+                    'import "dotted_lib"\nx = dotted_lib.dotted_func()\n', useCache);
+                expect(numberOf(namespace, 'x')).toBe(1);
+            }
+        });
+
+    // As in Python, `import sub.user` in a library makes `lib.sub.user` reachable.
+    test.each(cacheModes)('7. a dotted import of a library is reachable through its name, %s',
+        async (_label, useCache, runs) => {
+            for (let i = 0; i < runs; i++) {
+                const visitor = await runOk(
+                    'import "dotted_lib"\nx = dotted_lib.sub.user.user_func()\n', useCache);
+                expect(numberOf(visitor, 'x')).toBe(1);
+            }
+        });
+
+    // As in Python, `from a import *` copies `sub` along with the other public names.
+    test.each(cacheModes)('8. a wildcard import copies a dotted import of the library, %s',
+        async (_label, useCache, runs) => {
+            for (let i = 0; i < runs; i++) {
+                const visitor = await runOk(
+                    'from "dotted_lib" import *\nx = sub.user.user_func()\n', useCache);
+                expect(numberOf(visitor, 'x')).toBe(1);
+            }
+        });
+
+    /*
+     * The importer and dotted_lib.cst both import from `sub`. Each keeps a
+     * `sub` that reads its own scope, so the importer reaches both files
+     * and dotted_func() still reaches sub.user.
+     */
+    test.each([
+        ['own import first', 'import "sub/main_nested"\nfrom "dotted_lib" import *\n'],
+        ['wildcard import first', 'from "dotted_lib" import *\nimport "sub/main_nested"\n'],
+    ])('9. a wildcard import keeps the dotted imports of the importer - %s',
+        async (_label, imports) => {
+            const script = imports + 'x = sub.main_nested.get_value()\n'
+                + 'y = sub.user.user_func()\nz = dotted_func()\n';
+
+            // The last run reads the libraries from the cache.
+            for (const useCache of [false, true, true]) {
+                const visitor = await runOk(script, useCache);
+                expect(numberOf(visitor, 'x')).toBe(5);
+                expect(numberOf(visitor, 'y')).toBe(1);
+                expect(numberOf(visitor, 'z')).toBe(1);
             }
         });
 
@@ -718,6 +776,18 @@ describe('mixed namespace and from imports', () => {
         expect(numberOf(visitor, 'y')).toBe(3);
     });
 
+    // private_dotted_lib.cst has `import "_hidden/mod"`.
+    test('19. a wildcard import skips a dotted import starting with _', async () => {
+        await expectFails('from "private_dotted_lib" import *\nx = _hidden.mod.mod_func()\n',
+            '_hidden.mod.mod_func');
+    });
+
+    test('19. a dotted import starting with _ is reachable explicitly', async () => {
+        const visitor = await runOk('import "private_dotted_lib"\n'
+            + 'x = private_dotted_lib._hidden.mod.mod_func()\n');
+        expect(numberOf(visitor, 'x')).toBe(3);
+    });
+
     test('20. assigning a property of a library component', async () => {
         const visitor = await runOk('import "mod_outer"\n'
             + 'mod_outer.part.value = 22k\nx = mod_outer.part.value\n');
@@ -823,6 +893,21 @@ describe('__all__ controls wildcard imports', () => {
 
         await expectFails('from "all_chain" import *\nx = _listed_private\n',
             '_listed_private');
+    });
+
+    // Both libraries have `import "sub/user"`; `__all__` lists the bound name `sub`.
+    test('8. a dotted import is copied only when its first part is listed', async () => {
+        // dotted_all_lib.cst lists only dotted_func.
+        const visitor = await runOk('from "dotted_all_lib" import *\nx = dotted_func()\n');
+        expect(numberOf(visitor, 'x')).toBe(1);
+
+        await expectFails('from "dotted_all_lib" import *\nx = sub.user.user_func()\n',
+            'sub.user.user_func');
+
+        // dotted_all_sub_lib.cst lists sub.
+        const listed = await runOk('from "dotted_all_sub_lib" import *\n'
+            + 'x = sub.user.user_func()\n');
+        expect(numberOf(listed, 'x')).toBe(1);
     });
 });
 
@@ -932,6 +1017,81 @@ describe('__name__ and the __main__ check', () => {
         // The definitions in the file can still be used.
         const used = await runOk('import "main_circuit"\nadd main_circuit.part()\n');
         expect(countParts(used)).toBe(1);
+    });
+});
+
+/*
+ * A library's id sets its `__name__` and its namespace. It comes from where
+ * the file sits relative to the script being run, not from the import string.
+ */
+describe('library id from the file location', () => {
+    beforeEach(() => {
+        removeCacheDirs();
+    });
+
+    afterAll(() => {
+        removeCacheDirs();
+    });
+
+    type LibraryInfo = { id: string, namespace: string, name: unknown };
+
+    function libraryInfo(visitor: ParserVisitor, filePath: string): LibraryInfo {
+        const library = visitor.getImportedLibraries()
+            .find(lib => lib.libraryFilePath === `__tests__/testData/importData/${filePath}`);
+        expect(library).toBeDefined();
+        return {
+            id: library!.libraryId,
+            namespace: library!.libraryNamespace,
+            name: library!.context.scope.variables.get('__name__'),
+        };
+    }
+
+    // Runs twice, the second time with every library read from the cache.
+    async function expectLibraries(script: string,
+        expected: Record<string, LibraryInfo>): Promise<void> {
+        for (let i = 0; i < 2; i++) {
+            const visitor = await runOk(script, true);
+            for (const [filePath, info] of Object.entries(expected)) {
+                expect(libraryInfo(visitor, filePath)).toEqual(info);
+            }
+
+            if (i === 1) {
+                expectReadFromCache(visitor);
+            }
+        }
+    }
+
+    test('1. a library imported by a nested file has a dotted name', async () => {
+        // sub/inner.cst imports "lib", which is sub/lib.cst.
+        await expectLibraries('import "sub/inner"\n', {
+            'sub/lib.cst': { id: 'sub.lib', namespace: '--.[sub.lib].', name: 'sub.lib' },
+        });
+    });
+
+    test('2. a library imported from a parent folder has its basename', async () => {
+        // sub/user.cst imports "../lib", which binds `...lib` but is named `lib`.
+        await expectLibraries('from "sub/user" import *\n', {
+            'lib.cst': { id: 'lib', namespace: '--.[lib].', name: 'lib' },
+        });
+    });
+
+    test('3. files with the same basename have separate namespaces', async () => {
+        await expectLibraries('from "lib" import *\nimport "sub/inner"\n', {
+            'lib.cst': { id: 'lib', namespace: '--.[lib].', name: 'lib' },
+            'sub/lib.cst': { id: 'sub.lib', namespace: '--.[sub.lib].', name: 'sub.lib' },
+        });
+    });
+
+    test.each([
+        ['same folder', 'project/lib.cst', 'lib'],
+        ['one folder down', 'project/sub/lib.cst', 'sub.lib'],
+        ['two folders down', 'project/a/b/lib.cst', 'a.b.lib'],
+        ['parent folder', 'lib.cst', 'lib'],
+        // Files outside the folder of the script keep only their basename.
+        ['sibling folder', 'other/lib.cst', 'lib'],
+    ])('4. getLibraryId - %s', (_label, importPath, expected) => {
+        expect(getLibraryId(importPath, 'project/main.cst', getTestEnvironment()))
+            .toBe(expected);
     });
 });
 

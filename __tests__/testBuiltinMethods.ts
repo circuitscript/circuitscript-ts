@@ -340,7 +340,7 @@ print(items[0].value, part.value)`, ['2k 1k']],
 
         test.each([
             ['print(items[0].missing)', 'Name not found: items[0].missing'],
-            ['print(items[9].value)', 'Name not found: items[9].value'],
+            ['print(items[9].value)', 'No item at index 9: items[9].value (length 2)'],
             ['items[0].missing += 1', 'Undefined reference: items[0].missing'],
         ])('raises: %s', async (script, expected) => {
             expect(await runScriptExpectError(`${setup}${script}\n`)).toContain(expected);
@@ -475,12 +475,20 @@ print(r, R1.value, R2.value)`, ['10k 10k +- 1% 10k']],
 
     describe('reading from a missing value', () => {
         test.each([
-            ['part.missing.value', 'Name not found: part.missing.value'],
-            ['part.missing()', 'Function not found: part.missing()'],
+            ['part.missing.value', 'Name not found: part.missing'],
+            ['part.missing()', 'Function not found: part.missing'],
+            // The first missing name is read, not called
+            ['part.funcA.missing()', 'Name not found: part.funcA'],
         ])('%s', async (expression, expected) => {
             const message = await runScriptExpectError(
                 `from "std" import *\npart = res(1k)\nprint(${expression})\n`);
             expect(message).toContain(expected);
+        });
+
+        test('std.missing()', async () => {
+            const message = await runScriptExpectError(
+                'import "std"\nprint(std.missing())\n');
+            expect(message).toContain('Function not found: std.missing');
         });
     });
 

@@ -975,7 +975,7 @@ function toString(obj: any): string {
     } else if (obj instanceof CFunctionEntry){
         return obj.toString();
     } else if (obj instanceof ImportedLibrary || obj instanceof LibraryPlaceholder){
-        return `[library: ${obj.libraryName}]`;
+        return `[library: ${obj.libraryId}]`;
     } else if (obj instanceof ClassComponent) {
         return `[component: ${obj.instanceName}]`;
     } else if (obj instanceof Net){

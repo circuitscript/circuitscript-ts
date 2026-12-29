@@ -90,8 +90,9 @@ import { AnyReference, CFunctionEntry, CFunctionOptions, CallableParameter, Comp
     CtxReference, DeclaredReference, Direction, FunctionDefinedParameter, 
     ImportFunctionHandling, 
     ImportedLibrary, 
-    LibraryBinding, 
-    ParseSymbolType, 
+    LibraryBinding,
+    LibraryPlaceholder,
+    ParseSymbolType,
     UndeclaredReference } from './objects/types.js';
 import { BusMainPinName, ColorScheme, ComponentTypes, Defaults, ValidSubtypes, Delimiter1, FrameType, GlobalDocumentName, NetSubtypes,
     ModuleContainsKeyword, NoNetText, ParamKeys, RefdesFileSuffix, ReferenceTypes, SymbolPinSide,
@@ -3862,7 +3863,17 @@ export class ParserVisitor extends BaseVisitor {
         };
     }
 
-    protected importIntoScope(importedLibrary: ImportedLibrary, 
+    /**
+     * Copies names from the library's scope into the current scope. See
+     * `BaseVisitor.importIntoScope` for what each import form copies.
+     *
+     * Each target name is cleared with `clearSymbol` before it is set, so an
+     * import replaces any existing variable, function or library of that
+     * name. Functions go through `importFunctionIntoScope`, which clones the
+     * entry, sets its namespace to the current one and carries over its call
+     * counter. Nested libraries are shared by reference.
+     */
+    protected importIntoScope(importedLibrary: ImportedLibrary,
         importHandling: ImportFunctionHandling, 
         specificImports: string[]): void {
 
@@ -3934,6 +3945,34 @@ export class ParserVisitor extends BaseVisitor {
                 this.log(`import library: ${key}`);
             }
 
+            /* Dotted imports of the library (`sub`, `sub.user`). `__all__` and
+               the `_` rule apply to the first part, the name the import binds.
+               Placeholders look up the next part in their own context, so the
+               importer gets one of its own instead of the library's. */
+            for (const [key, value] of importScope.libraryNamespaces) {
+                const root = key.split('.')[0];
+                if ((allVariable !== null && allVariable.indexOf(root) === -1)
+                    || (allVariable === null && root.startsWith('_'))
+                ) {
+                    continue;
+                }
+
+                if (value instanceof LibraryPlaceholder) {
+                    if (!scope.libraryNamespaces.has(key)) {
+                        scope.libraryNamespaces.set(key,
+                            new LibraryPlaceholder(key, executionContext));
+                    }
+                } else {
+                    // Otherwise it is LibraryBinding
+                    scope.libraryNamespaces.set(key, value);
+                }
+
+                if (importedSymbols.indexOf(root) === -1) {
+                    importedSymbols.push(root);
+                }
+                this.log(`import library namespace: ${key}`);
+            }
+            
             // Check invalid symbols in the __all__ array
             if (allVariable !== null){
                 const missing = allVariable.filter(item => {

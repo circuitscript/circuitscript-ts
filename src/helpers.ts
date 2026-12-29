@@ -193,7 +193,7 @@ export type AnnotatedFile = {
     tree: ScriptContext,
     filePath: string,
     scriptData: string,
-    libraryName?: string,
+    libraryId?: string,
 
     outputType: RefdesOutputType,
 

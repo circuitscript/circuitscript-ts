@@ -1,0 +1,6 @@
+import "sub/user"
+
+__all__ = ["dotted_func"]
+
+def dotted_func():
+    return sub.user.user_func()

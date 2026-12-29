@@ -36,7 +36,7 @@ export function deserializeLibraryScope(
     exitContext: () => void,
 
     libraryFileHash: string,
-    logger: Logger,
+    log: (...params: unknown[]) => void,
 ): ImportedLibrary {
 
     // Build the ImportedLibrary — tree/tokens are not available from cache
@@ -63,7 +63,7 @@ export function deserializeLibraryScope(
         if (type === 'function') {
             const func = item;
             const { name, uniqueId } = func;
-            logger.add(`import seq ${type}: ${name}`);
+            log(`import seq ${type}: ${name}`);
 
             const functionEntry = importContext.createFunctionLazyLoaded(
                 importContext.namespace, name, uniqueId, filePathUsed);

@@ -92,7 +92,7 @@ n = [a]
         ['print(s[5])', 'No item at index 5: s[5] (length 2)'],
         ['print(n[0][5])', 'No item at index 5: n[0][5] (length 2)'],
         ['if a[5]:\n    print("yes")', 'No item at index 5: a[5] (length 2)'],
-        ['print(a[5].value)', 'Name not found: a[5].value'],
+        ['print(a[5].value)', 'No item at index 5: a[5].value (length 2)'],
     ])('raises: %s', async (script, message) => {
         const err = await runScriptExpectErrorObject(`${setup}${script}\n`);
         expect(err.message).toBe(message);

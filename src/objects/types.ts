@@ -349,7 +349,7 @@ export enum NetTypes {
 }
 
 export class ImportedLibrary {
-    libraryName: string;
+    libraryId: string;
 
     context: ExecutionContext;
 
@@ -384,13 +384,13 @@ export class ImportedLibrary {
 
     loaded = false;
 
-    constructor(libraryName: string, libraryNamespace: string, 
+    constructor(libraryId: string, libraryNamespace: string, 
         libraryFilePath: string,
         tree: ScriptContext, tokens: CommonTokenStream,
         context: ExecutionContext,
         fileHash: string, importStatement: SerializedExpression) {
 
-        this.libraryName = libraryName;
+        this.libraryId = libraryId;
         this.libraryNamespace = libraryNamespace;
         this.libraryFilePath = libraryFilePath;
         
@@ -457,10 +457,25 @@ export class LibraryBinding {
     }
 }
 
-/** A leading part of a dotted library name, such as `sub` in `sub.lib`. */
+/**
+ * A leading part of a dotted library name, such as `sub` in `sub.lib`.
+ *
+ * `import "sub.lib"` stores a placeholder for each leading part in the
+ * importing scope's `libraryNamespaces`, so `sub` resolves as a library
+ * reference and `sub.lib` can be reached through trailers. Parts that are
+ * themselves imported libraries hold a LibraryBinding instead.
+ */
 export class LibraryPlaceholder {
 
-    constructor(public libraryName: string) { };
+    /**
+     * @param libraryId Dotted path up to this part, such as `sub`.
+     * @param context Context of the importing scope, whose
+     *   `libraryNamespaces` holds the next part (`sub.lib`).
+     */
+    constructor(
+        public libraryId: string,
+        public context: ExecutionContext
+    ) { };
 }
 
 /**

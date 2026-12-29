@@ -58,6 +58,24 @@ export function getImportBindingName(name: string): string {
     return result.replaceAll("/", ".");
 }
 
+export function getLibraryId(
+    importPath: string,
+    basePath: string,
+    environment: NodeScriptEnvironment): string {
+
+    const dir1 = environment.dirname(basePath);
+    const dir2 = environment.dirname(importPath);
+    const relative = environment.relative(dir1, dir2);
+
+    if (relative.startsWith('.')){
+        return environment.basename(importPath, '.cst');
+    } else {
+        const importPathFilename = environment.basename(importPath, '.cst');
+        return environment.join(relative, importPathFilename).replaceAll('/', '.');
+    }
+
+}
+
 /**
  * Resolves an import library name to filepath.
  * Searches relative to the current file first, then in the default libs directory.

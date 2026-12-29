@@ -1478,7 +1478,13 @@ export class ExecutionContext {
         });
     }
 
-    private searchScopeForId(context: ExecutionContext, idName: string, 
+    /**
+     * Looks up `idName` in one context's scope only, then resolves `trailers`
+     * on the value found. Checked in order: variable, component instance,
+     * function, namespace-imported library, dotted-path library namespace.
+     * `resolveVariable` calls this for each enclosing scope.
+     */
+    private searchScopeForId(context: ExecutionContext, idName: string,
         trailers: string[]): AnyReference {
         
         // Check if the idName is a library name
@@ -1577,13 +1583,13 @@ export class ExecutionContext {
                     || (useValue instanceof Net)
                     || (useValue instanceof NetClass)
                 ) {
+                    this.log(`resolve trailer, item has parameters`);
                     useValue = useValue.parameters.get(trailers[i]);
 
                 } else if (useValue instanceof ImportedLibrary) {
-                    this.log('resolving trailer, item is a library');
-
-                    // Only handle a specific case for now..
                     const symbolName = trailers[i];
+                    this.log(`resolve trailer, item is a library, symbol: ${symbolName}`);
+
                     const library = useValue as ImportedLibrary;
                     const libraryScope = library.context.scope;
 
@@ -1600,23 +1606,35 @@ export class ExecutionContext {
                         useValue = (libraryScope.libraries.get(symbolName) as LibraryBinding).library;
 
                         // Update the root value to the new library object.
-                        this.log('resolving trailer, changing root value to library: ' + useValue.libraryName);
+                        this.log(`resolving trailer, changing root value to library: ${useValue.libraryId}`);
+                    
+                    } else if (libraryScope.libraryNamespaces.has(symbolName)){
+                        type = ReferenceTypes.library;
+                        useValue = libraryScope.libraryNamespaces.get(symbolName);
+                        
                     } else {
                         // Not found
+                        this.log('no match found in library');
                         useValue = undefined;
                         break;
                     }
                 } else if (useValue instanceof LibraryPlaceholder){
+                    this.log(`resolve trailer, item is library placeholder`);
+
                     // Resolve the next placeholder
-                    const libraryNamespace = [useValue.libraryName, trailers[i]].join('.');
-                    if (this.scope.libraryNamespaces.has(libraryNamespace)) {
-                        useValue = this.scope.libraryNamespaces.get(libraryNamespace);
+                    const libraryNamespace = [useValue.libraryId, trailers[i]].join('.');
+                    const { scope: placeholderScope } = (useValue as LibraryPlaceholder).context;
+
+                    if (placeholderScope.libraryNamespaces.has(libraryNamespace)) {
+                        useValue = placeholderScope.libraryNamespaces.get(libraryNamespace);
                         if (useValue instanceof LibraryBinding) {
                             useValue = useValue.library;
                         }
                     } else {
-                        // Handle objects
-                        useValue = useValue[trailers[i]];
+                        this.log(`library namespace not found: ${libraryNamespace}`);
+                        useValue = undefined;
+                        objectValue = undefined;
+                        break;
                     }
                 } else {
                     // Handle objects

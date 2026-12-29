@@ -22,7 +22,7 @@ export type AnnotationOutputFile = {
     content: string;
     isMainFile: boolean;
     kind: 'source' | 'external-refdes';
-    libraryName?: string;
+    libraryId?: string;
 };
 
 export type GenerateAnnotatedFilesOptions = {
@@ -75,7 +75,7 @@ export async function generateAnnotatedFiles(options: ScriptOptions,
             }
 
             if (outputType !== RefdesOutputType.None) {
-                const { libraryFilePath, libraryName, 
+                const { libraryFilePath, libraryId, 
                     tokens: libTokens, tree: libTree } = library;
 
                 // TODO: load file from the visitor loadedFiles instead.
@@ -87,7 +87,7 @@ export async function generateAnnotatedFiles(options: ScriptOptions,
                     tree: libTree,
                     filePath: libraryFilePath,
                     scriptData: libraryScriptData,
-                    libraryName,
+                    libraryId,
                     outputType,
 
                     library: library,
@@ -105,7 +105,7 @@ export async function generateAnnotatedFiles(options: ScriptOptions,
         // Process files that need inline annotation
         for (const item of sourceAnnotatedFiles) {
             const { 
-                scriptData, tokens, tree, filePath, libraryName, 
+                scriptData, tokens, tree, filePath, libraryId, 
                 referencedTokens = [], isMainFile = false,
                 library
             } = item;
@@ -171,7 +171,7 @@ export async function generateAnnotatedFiles(options: ScriptOptions,
                 content: updatedScriptData,
                 isMainFile,
                 kind: 'source',
-                libraryName,
+                libraryId,
             });
         }
 
@@ -185,7 +185,7 @@ export async function generateAnnotatedFiles(options: ScriptOptions,
             const libraries: ExternalLibAnnotationFile[] = [];
 
             for (const item of externalRefdesLibraries) {
-                const { scriptData, tokens, tree, filePath, libraryName } = item;
+                const { scriptData, tokens, tree, filePath, libraryId } = item;
 
                 const tmpVisitor = new RefdesAnnotationVisitor(true,
                     scriptData, tokens, componentLinks, componentNamespaceLinks, refdesMode);
@@ -199,7 +199,7 @@ export async function generateAnnotatedFiles(options: ScriptOptions,
                 const relativeFilePath = environment.relative(inputDir, filePath);
 
                 libraries.push({
-                    name: assertDefined(libraryName, "Missing library name"),
+                    name: assertDefined(libraryId, "Missing library name"),
                     path: relativeFilePath,
                     items: output,
                 });
@@ -267,8 +267,8 @@ export async function DefaultPostAnnotationCallback(options: ScriptOptions,
             console.log(`External refdes annotations saved to ${usePath}`);
         } else {
             let display = 'Refdes annotations';
-            if (file.libraryName) {
-                display += ` for library ${file.libraryName}`;
+            if (file.libraryId) {
+                display += ` for library ${file.libraryId}`;
             }
             console.log(`${display} saved to ${usePath}`);
         }

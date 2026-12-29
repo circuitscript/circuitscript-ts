@@ -61,7 +61,9 @@ export class ExecutionScope {
     libraries: Map<string, LibraryBinding> = new Map();
 
     /* Namespace imports by dotted name, with a placeholder for each leading
-       part that is not a library itself (`sub` for `sub.lib`). */
+       part that is not a library itself (`sub` for `sub.lib`). 
+       Examples of namespace: sub.lib.user
+       */
     libraryNamespaces: Map<string, LibraryBinding | LibraryPlaceholder> = new Map();
     
     // Import statements made in this scope, in order (used by the cache IR)

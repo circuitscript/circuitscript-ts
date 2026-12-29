@@ -1,0 +1,4 @@
+import "sub/user"
+
+def dotted_func():
+    return sub.user.user_func()
