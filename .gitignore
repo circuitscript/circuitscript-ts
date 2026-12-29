@@ -9,9 +9,15 @@ node_modules/
 # Coverage
 coverage
 
+
 # Transpiled files
 build/
-dist/
+dist/*
+
+!dist/esm/
+dist/esm/*
+!dist/esm/dump/
+src/dump
 
 # VS Code
 .vscode
@@ -45,7 +51,17 @@ dump/*
 __tests__/tmp
 *.tgz
 
-__tests__/cliTest/*.annotated.cst
+# Test outputs (golden files under expected/, svgs/, nets/ stay tracked)
+__tests__/testData/cliTest/*.annotated.cst
+!__tests__/testData/cliTest/*.expected.annotated.cst
+__tests__/testData/renderData/pdfs/
+__tests__/testData/renderData/script1.cst.html
+__tests__/testData/renderData/script1.cst.svg
+__tests__/testData/renderData/script1.cst.kicad_sch
+__tests__/testData/renderData/frameMetadata.cst.html
+__tests__/testData/simData/*.cir
+# Written by src/regenerate-tests.ts
+__tests__/testData/**/compiled.html
 examples/*
 oshwa-examples/*
 
