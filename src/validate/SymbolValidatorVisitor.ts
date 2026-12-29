@@ -230,7 +230,7 @@ export class SymbolValidatorVisitor extends BaseVisitor {
             specifiedImports.push(...tmpImports);
         }
 
-        const id = assertDefined(assertDefined(ctx._libraryName, "Missing library name").text, "Missing library name text").slice(1, -1);
+        const id = assertDefined(assertDefined(ctx._libraryPath, "Missing library name").text, "Missing library name text").slice(1, -1);
         const { pathExists, importedLibrary } =
             this.handleImportFile(id, handling,
                 true, ctx, specifiedImports);
@@ -238,13 +238,13 @@ export class SymbolValidatorVisitor extends BaseVisitor {
         if (!pathExists) {
             this.symbolTable.addUndefined(
                 this.getCurrentFile(), this.getExecutor(), id,
-                assertDefined(ctx._libraryName, "Missing library name"));
+                assertDefined(ctx._libraryPath, "Missing library name"));
         } else {
             // `sub/user` binds `sub.user`; only the leading `sub` is a symbol.
             const bindingName = getImportBindingName(id).split('.')[0];
             this.applyLibraryImports(importedLibrary, handling,
                 specifiedImports, bindingName,
-                assertDefined(ctx._libraryName, "Missing library name"));
+                assertDefined(ctx._libraryPath, "Missing library name"));
         }
     }
 

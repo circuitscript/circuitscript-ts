@@ -3354,7 +3354,7 @@ export class CircuitScriptParser extends antlr.Parser {
                 this.state = 689;
                 this.match(CircuitScriptParser.Import);
                 this.state = 690;
-                (localContext as Import_simpleContext)._libraryName = this.match(CircuitScriptParser.STRING_VALUE);
+                (localContext as Import_simpleContext)._libraryPath = this.match(CircuitScriptParser.STRING_VALUE);
                 this.state = 692;
                 this.errorHandler.sync(this);
                 switch (this.interpreter.adaptivePredict(this.tokenStream, 78, this.context) ) {
@@ -3374,7 +3374,7 @@ export class CircuitScriptParser extends antlr.Parser {
                 this.state = 694;
                 this.match(CircuitScriptParser.From);
                 this.state = 695;
-                (localContext as Import_specific_or_allContext)._libraryName = this.match(CircuitScriptParser.STRING_VALUE);
+                (localContext as Import_specific_or_allContext)._libraryPath = this.match(CircuitScriptParser.STRING_VALUE);
                 this.state = 696;
                 this.match(CircuitScriptParser.Import);
                 this.state = 706;
@@ -6927,7 +6927,7 @@ export class Import_exprContext extends antlr.ParserRuleContext {
     }
 }
 export class Import_specific_or_allContext extends Import_exprContext {
-    public _libraryName?: Token | null;
+    public _libraryPath?: Token | null;
     public _all?: Token | null;
     public _ID?: Token | null;
     public _funcNames: antlr.Token[] = [];
@@ -6977,7 +6977,7 @@ export class Import_specific_or_allContext extends Import_exprContext {
     }
 }
 export class Import_simpleContext extends Import_exprContext {
-    public _libraryName?: Token | null;
+    public _libraryPath?: Token | null;
     public constructor(ctx: Import_exprContext) {
         super(ctx.parent, ctx.invokingState);
         super.copyFrom(ctx);

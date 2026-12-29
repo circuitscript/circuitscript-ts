@@ -311,7 +311,7 @@ export class SemanticTokensVisitor extends BaseVisitor {
      * Example: import "myLibrary"
      */
     visitImport_simple = (_ctx: Import_simpleContext): void => {
-        // libraryName should be passed as a string
+        // libraryPath should be passed as a string
     }
 
     /**
@@ -320,7 +320,7 @@ export class SemanticTokensVisitor extends BaseVisitor {
      * Example: from "myLibrary" import *
      */
     visitImport_specific_or_all = (ctx: Import_specific_or_allContext): void => {
-        // libraryName should be passed as a string
+        // libraryPath should be passed as a string
 
         // Mark imported function names as functions
         const funcNames = ctx.ID();

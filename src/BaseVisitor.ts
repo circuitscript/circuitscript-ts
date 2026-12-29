@@ -437,7 +437,7 @@ export class BaseVisitor extends CircuitScriptParserVisitor<unknown> {
             specificImports.push(...tmpSpecificImports);
         }
 
-        const id = assertDefined(assertDefined(ctx._libraryName, "Missing library name").text, "Missing library name text").slice(1, -1);
+        const id = assertDefined(assertDefined(ctx._libraryPath, "Missing library name").text, "Missing library name text").slice(1, -1);
         const importedFile = this.handleImportFile(id, handling, true, ctx, specificImports);
 
         const ctxImportAnnotation = ctx.annotation_comment_expr();

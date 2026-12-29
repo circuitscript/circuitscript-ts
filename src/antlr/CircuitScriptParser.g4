@@ -191,8 +191,8 @@ property_value_expr: properties_block                 # nested_properties
 wire_expr: (Wire | Minus Minus) (ID data_expr?)+;
 point_expr: Point data_expr;
 
-import_expr: Import libraryName=STRING_VALUE  annotation_comment_expr?                                                          # import_simple
-      | From libraryName=STRING_VALUE Import (all=Multiply | (funcNames+=ID (Comma funcNames+=ID)*)) annotation_comment_expr?   # import_specific_or_all
+import_expr: Import libraryPath=STRING_VALUE  annotation_comment_expr?                                                          # import_simple
+      | From libraryPath=STRING_VALUE Import (all=Multiply | (funcNames+=ID (Comma funcNames+=ID)*)) annotation_comment_expr?   # import_specific_or_all
       ;
       
 frame_expr: (Frame | Sheet) title=data_expr? (modifiers+=ID)* Colon expressions_block?;
