@@ -1,6 +1,103 @@
 # Changelog
 
-## [v0.14.1](https://github.com/circuitscript/circuitscript-ts/compare/v0.14.0...v0.14.1)
+## [v0.14.2](https://github.com/circuitscript/circuitscript-ts/compare/v0.14.1...v0.14.2)
+
+[05614e5](https://github.com/circuitscript/circuitscript-ts/commit/05614e53b6440d2dd234765af6c9d520e1a341d7)Copy imported names into the importing scope
+- 
+- Imports now follow Python binding rules more closely:
+- - `from ... import` and wildcard imports copy variables, functions and
+- libraries into the importing scope; wildcard skips `_`-prefixed names.
+- An unknown name in a specific import raises an error.
+- - Functions are keyed by bare name. A later def, assignment or import
+- replaces any earlier symbol of the same name, without a
+- function-redefined warning.
+- - `lib.X = v` rebinds the library's variable; property access through a
+- library resolves variables, functions and nested libraries.
+- - Circular imports raise an error instead of recursing.
+- - A function call enters the file the function was defined in.
+- - The cache deserializer replays functions and top-level blocks in
+- source order and skips imported functions when serializing.
+
+[b791b97](https://github.com/circuitscript/circuitscript-ts/commit/b791b978c7469aa17051c5adf7867a96903978ae)Carry dotted imports through wildcard imports and key libraries by file location
+- 
+- Libraries now get an id from their file's location relative to the main
+- script (`sub/user.cst` is `sub.user`; a file outside the main script's
+- folder uses its basename). The id sets `__name__`, the library
+- namespace and the import-tracking key, so two files with the same
+- basename no longer share a namespace. `ImportedLibrary.libraryName` and
+- `LibraryPlaceholder.libraryName` are renamed to `libraryId`.
+- 
+- `from "lib" import *` now also copies the library's dotted imports
+- (`sub`, `sub.user`). `__all__` and the `_` rule apply to the first part.
+- Each placeholder holds the context it was created in and looks up the
+- next part there; an unknown part is reported as not found instead of
+- falling back to a property read. Trailers through a library also
+- resolve its dotted imports.
+- 
+- Errors stop at the first missing trailer: `part.missing.value` reports
+- `Name not found: part.missing`, and a missing name followed by a call
+- reports `Function not found`. An out-of-range index followed by a
+- property read reports the index error.
+
+[8234a77](https://github.com/circuitscript/circuitscript-ts/commit/8234a7780db6fd9c6c3724e75cba558f27526aa2)Bind nested imports to their dotted path and add __name__
+- 
+- Namespace imports now bind the import path with folders as dotted
+- parts, as in Python: `import "sub/lib"` binds `sub.lib`, and
+- `sub.lib.func()` reaches it, including inside functions. The leading
+- part (`sub`) resolves through a placeholder, so two libraries in the
+- same folder share it. A leading `./` and trailing `.cst` are dropped;
+- `../lib` binds no usable name. The binding name now comes from each
+- import statement instead of the file's basename.
+- 
+- Every file gets `__name__`: "__main__" in the script being run, and
+- its dotted import name in an imported file, so an
+- `if __name__ == "__main__":` block runs only when the file is run
+- directly. The validator no longer reports `__name__` as undefined.
+
+[ad11758](https://github.com/circuitscript/circuitscript-ts/commit/ad117584f83ba6fdc9dfbda7095b85fb3e7c04ed)Match KiCad text justification and angle to the SVG for rotated and flipped symbols
+- 
+- Replace the per-case anchor and angle logic with one geometric rule,
+- textLayoutOf, which rotates and mirrors the text direction and expresses
+- it for KiCad angle 0 or 90. Fields store the canonical layout for every
+- symbol, symbol text is centered vertically with its position shifted, and
+- net labels pair right justification with 180.
+
+[d90f40e](https://github.com/circuitscript/circuitscript-ts/commit/d90f40ef24d939d479633c4ed1acdb7135379339)Add pin_length property to created components
+- 
+- pin_length (in mils) sets the pin length of a generated component symbol,
+- per unit or at the top level. Values must be greater than 0; values that
+- are not a multiple of 50 warn that pins will be off the KiCad grid. Module
+- ports ignore it. KiCad export emits a separate lib_symbol when the pin
+- length differs from the default.
+
+[2c0ab02](https://github.com/circuitscript/circuitscript-ts/commit/2c0ab022093957f2c6be0b23f5da451fb67f31bb)Limit wildcard imports to names listed in __all__
+- 
+- A library can define `__all__`, a list of names. `from "lib" import *`
+- then copies only those variables, functions and libraries, and the rule
+- that skips `_`-prefixed names no longer applies. An empty list imports
+- nothing. A listed name the library does not define raises an error on a
+- wildcard import only; namespace and specific imports ignore `__all__`.
+- `__all__` does not carry over to a library that wildcard-imports it.
+- 
+- The testImport helpers runOk, expectFails and expectReadFromCache move
+- to file scope so the new tests can use them.
+
+[9d26791](https://github.com/circuitscript/circuitscript-ts/commit/9d267914b16b6ead0a3976ee7c754b2a4e064bbb)Cleaned up gitignore for tests
+
+[9a8c709](https://github.com/circuitscript/circuitscript-ts/commit/9a8c70970d61b160a9b23e30e4151c8cc9e89744)Apply component modifiers to create graphic components
+- 
+- Convert SymbolDrawingCommands to a component before applying modifiers
+- such as angle and flip, so they take effect on `create graphic` results.
+- Add render test script150.
+
+[52b298d](https://github.com/circuitscript/circuitscript-ts/commit/52b298df37894fc97bd122f9e3594a8ca3cb50c5)Set KiCad pin number font size to 30 mils
+- 
+- Pin names stay at 50 mils (1.27 mm); pin numbers are now emitted at
+- 30 mils (0.762 mm) in kicad_sch output.
+
+[1a2bf36](https://github.com/circuitscript/circuitscript-ts/commit/1a2bf364830deb8b060dfcb9f442ec2893101789)Rename import grammar label libraryName to libraryPath
+
+## [v0.14.1](https://github.com/circuitscript/circuitscript-ts/compare/v0.14.0...v0.14.1) - 2026-12-20
 
 [5146a06](https://github.com/circuitscript/circuitscript-ts/commit/5146a06d5af9979f87244ac9addec2a55308a980)Fix defined(), compound assignment and array item properties
 - 
