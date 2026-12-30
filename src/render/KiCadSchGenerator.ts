@@ -73,6 +73,10 @@ const BUS_LABEL_JUSTIFY: Record<number, string[]> = {
 /** Distance between text lines in KiCad, as a multiple of the font size. */
 const KiCadLinePitch = 1.62;
 
+/** Pin name and pin number font sizes in kicad_sch output, in mils. */
+const KiCadPinNameFontSizeMils = 50;
+const KiCadPinNumberFontSizeMils = 30;
+
 /** Format a number for KiCad output: up to 4 decimal places, no trailing zeros */
 function mm(v: number): string {
     return parseFloat(v.toFixed(4)).toString();
@@ -851,15 +855,17 @@ export class KiCadSchGenerator {
 
         const nameStr = usePinName ?? '~';
 
+        const nameFontSize = raw(mm(KiCadPinNameFontSizeMils * 0.0254));
         const nameEffectsChildren: Array<N | RawAtom> = [
-            n('font', n('size', raw(1.27), raw(1.27)))
+            n('font', n('size', nameFontSize, nameFontSize))
         ];
         if (usePinName !== null && usePinName !== '' && displayName === false) {
             nameEffectsChildren.push(this.hideAttrNode());
         }
 
+        const numFontSize = raw(mm(KiCadPinNumberFontSizeMils * 0.0254));
         const numEffectsChildren: Array<N | RawAtom> = [
-            n('font', n('size', raw(1.27), raw(1.27)))
+            n('font', n('size', numFontSize, numFontSize))
         ];
         if (displayId === false) {
             numEffectsChildren.push(this.hideAttrNode());

@@ -1401,6 +1401,22 @@ at U1
             expect(nameEffects(pin)).toContain('(name "~"');
             expect(nameEffects(pin)).not.toContain('hide');
         });
+
+        // Pin names are 50 mils (1.27 mm) and pin numbers 30 mils (0.762 mm)
+        test.each([
+            ['script120', 'J1_unit_sym', ['1', '2', '3', '4']],
+            ['script121', 'mixed_sym', ['1', '2', '3', '4']],
+        ].flatMap(c => versions.map(v => [...c, v] as [string, string, string[], KiCadVersion])))(
+            'pin name and number font sizes (%s, %s, pins %j, V%s)', async (name, symName, pins, version) => {
+            const output = await generateKiCadSch(`${dir}${name}.cst`, name, version);
+            const symbol = libSymbol(output, symName);
+
+            for (const num of pins) {
+                const pin = pinText(symbol, num);
+                expect(nameEffects(pin)).toContain('(size 1.27 1.27)');
+                expect(numberEffects(pin)).toContain('(size 0.762 0.762)');
+            }
+        });
     });
 
     describe('symbol labels as text objects vs properties', () => {
