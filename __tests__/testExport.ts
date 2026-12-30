@@ -2052,6 +2052,52 @@ frame:
         expect(viaDefault.filter(d => d === '(dnp yes)')).toHaveLength(1);
         expect(viaDefault).toEqual(viaPart);
     });
+
+    describe('component pin_length', () => {
+        const pinLengths = (text: string): string[] =>
+            Array.from(text.matchAll(/\(length ([\d.]+)\)/g)).map(m => m[1]);
+
+        test.each([
+            ['    pin_length: 200\n', '5.08'],
+            ['', '2.54'],
+        ])('pins of a created component use its pin_length (%j)', async (line, expected) => {
+            const output = await gen(`
+at create component:
+    pins: 2
+${line}`, KiCadVersion.V9);
+            const lengths = pinLengths(output);
+            expect(lengths).toHaveLength(2);
+            expect(lengths.every(length => length === expected)).toBe(true);
+        });
+
+        test('one def with different pin lengths emits separate lib_symbols', async () => {
+            const output = await gen(`
+def chip(len):
+    return create component:
+        pins: 2
+        pin_length: len
+
+at chip(100)
+at chip(200)
+`, KiCadVersion.V9);
+            const libStart = output.indexOf('(lib_symbols');
+            const libEnd = output.indexOf('\n  )', libStart);
+            const libSection = output.slice(libStart, libEnd);
+
+            // Top-level lib_symbols, each with its own pin lengths
+            const starts = Array.from(libSection.matchAll(/\n\s{4}\(symbol "([^"]+)"/g));
+            const symbols = starts.map((m, i) => ({
+                name: m[1],
+                lengths: pinLengths(libSection.slice(m.index,
+                    starts[i + 1]?.index ?? libSection.length)),
+            }));
+
+            const chips = symbols.filter(sym => sym.name.includes('chip'));
+            expect(chips).toHaveLength(2);
+            const lengthSets = chips.map(sym => [...new Set(sym.lengths)]).sort();
+            expect(lengthSets).toEqual([['2.54'], ['5.08']]);
+        });
+    });
 });
 
 const script = `

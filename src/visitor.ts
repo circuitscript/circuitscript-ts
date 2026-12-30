@@ -111,7 +111,7 @@ import { BaseVisitor, OnErrorHandler } from './BaseVisitor.js';
 import { ParserRuleContext } from 'antlr4ng';
 import { getPortType } from './utils.js';
 import { BaseError, RuntimeExecutionError, ScenarioRuntimeError } from './errors.js';
-import { UnitDimension } from './helpers.js';
+import { milsToMM, UnitDimension } from './helpers.js';
 import { Frame, FrameModifiers, FrameParamKeys, FramePlotDirection } from './objects/Frame.js';
 import { ComponentAnnotater } from './annotate/ComponentAnnotater.js';
 import { Wire } from './objects/Wire.js';
@@ -424,7 +424,7 @@ export class ParserVisitor extends BaseVisitor {
         let unitDefinitions: [string, ComponentUnitDefinition][] = [];
         try {
             unitDefinitions = this.extractComponentUnitProperties(properties,
-                typeProp);
+                typeProp, ctx);
         } catch (err) {
             // Only add context to errors that have none
             if (err instanceof RuntimeExecutionError && err.startToken === undefined) {
@@ -512,10 +512,20 @@ export class ParserVisitor extends BaseVisitor {
     private extractComponentUnitDefinition(properties: Map<string, unknown>, 
         typeProp: string | null,
         lastNumericPinId: number,
-        numberer: PinNameNumberer): ComponentUnitDefinition {
+        numberer: PinNameNumberer,
+        ctx: ParserRuleContext): ComponentUnitDefinition {
         
         const width = (properties.get('width') as NumericValue)?? null;
         const height = (properties.get('height') as NumericValue) ?? null;
+
+        const pinLength = (properties.get('pin_length') as NumericValue | undefined) ?? null;
+        // Checked in mm: milsToMM rounds, so a tiny positive value would become 0
+        if (pinLength !== null
+            && !(pinLength instanceof NumericValue && milsToMM(pinLength).toNumber() > 0)) {
+            throw new RuntimeExecutionError(
+                "Invalid value for 'pin_length' property, expected a number greater than 0");
+        }
+
         const angle = (properties.get(ParamKeys.angle) as NumericValue) ?? null;
         const followWireOrientation = (properties.get(ParamKeys.FollowWireOrientation) as boolean) ?? true;
 
@@ -590,9 +600,18 @@ export class ParserVisitor extends BaseVisitor {
                 numberer);
         }
 
+        // Off-grid pin ends also move wires and connected parts off the KiCad grid
+        if (pinLength !== null && typeProp !== ComponentTypes.module && display === null
+            && pinLength.mod(50).toNumber() !== 0) {
+            this.warnLogger.add(WarningStage.Execution, WarningCode.ComponentPinLengthOffGrid,
+                `'pin_length' of ${pinLength.toNumber()} mils is not a multiple of 50, `
+                    + 'so pin ends and wires will be off the KiCad connection grid', { ctx });
+        }
+
         return {
             width, 
             height,
+            pinLength,
             angle,
             followWireOrientation,
 
@@ -609,7 +628,8 @@ export class ParserVisitor extends BaseVisitor {
      * @returns 
      */
     private extractComponentUnitProperties(properties: PropertyMap,
-        typeProp: string | null): [string, ComponentUnitDefinition][] {
+        typeProp: string | null,
+        ctx: ParserRuleContext): [string, ComponentUnitDefinition][] {
 
         let lastNumericPinId = 0;
 
@@ -620,7 +640,7 @@ export class ParserVisitor extends BaseVisitor {
         for (const [key, value] of properties) {
             if (key.split(':')[0] === 'unit') {
                 const unitDef = this.extractComponentUnitDefinition(value, typeProp,
-                    lastNumericPinId, numberer);
+                    lastNumericPinId, numberer, ctx);
 
                 // Find the largest value for pinId
                 unitDef.pins.forEach(pin => {
@@ -639,7 +659,7 @@ export class ParserVisitor extends BaseVisitor {
         if (unitsProperties.length === 0) {
             unitsProperties.push(['unit',
                 this.extractComponentUnitDefinition(properties, typeProp, 0,
-                    numberer)]);
+                    numberer, ctx)]);
         }
 
         this.checkGeneratedPinNameCollisions(unitsProperties);
@@ -730,6 +750,7 @@ export class ParserVisitor extends BaseVisitor {
                     case 'angle':
                     case 'width':
                     case 'height':
+                    case 'pin_length':
                         this.validateNumeric(value, ctx);
                         break;
 
@@ -1434,7 +1455,7 @@ export class ParserVisitor extends BaseVisitor {
         let unitProperties: [string, ComponentUnitDefinition][] = [];
         try {
             unitProperties = this.extractComponentUnitProperties(properties,
-                ComponentTypes.module);
+                ComponentTypes.module, ctx);
         } catch (err) {
             // Only add context to errors that have none
             if (err instanceof RuntimeExecutionError && err.startToken === undefined) {

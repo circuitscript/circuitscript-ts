@@ -496,6 +496,7 @@ export enum ImportFunctionHandling {
 export type ComponentUnitDefinition = {
     width: NumericValue | null,
     height: NumericValue | null,
+    pinLength: NumericValue | null,
     angle: NumericValue | null,
     followWireOrientation: boolean | null,
 

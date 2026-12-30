@@ -49,6 +49,7 @@ export enum WarningCode {
     FunctionRedefined = 'function-redefined',
     CopyIgnored = 'copy-ignored',
     PartConditionUnsupportedKey = 'part-condition-unsupported-key',
+    ComponentPinLengthOffGrid = 'component-pin-length-off-grid',
     // annotation
     RefdesPlaceholderNotIndexed = 'refdes-placeholder-not-indexed',
     RefdesReserveFailed = 'refdes-reserve-failed',

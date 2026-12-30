@@ -68,6 +68,9 @@ export class ComponentUnit {
     /** User-defined height for component */
     heightProp: number | null = null;
 
+    /** User-defined pin length for the generated symbol, in mils */
+    pinLengthProp: NumericValue | null = null;
+
     /** The angle that the graphical symbol is drawing with.
     * For example, a horizontal resistor will have an angle of 0.
     * A vertical capacitor will have an angle of 90. */
@@ -105,6 +108,7 @@ export class ComponentUnit {
         
         unit.widthProp = this.widthProp;
         unit.heightProp = this.heightProp;
+        unit.pinLengthProp = this.pinLengthProp;
 
         if (this.displayProp instanceof SymbolDrawingCommands) {
             unit.displayProp = this.displayProp.clone();
@@ -146,6 +150,7 @@ export class ComponentUnit {
         if (this.angleProp !== other.angleProp) return false;
         if (this.widthProp !== other.widthProp) return false;
         if (this.heightProp !== other.heightProp) return false;
+        if (this.pinLengthProp !== other.pinLengthProp) return false;
         if (this.followWireOrientationProp !== other.followWireOrientationProp) return false;
         if (this.wireOrientationAngle !== other.wireOrientationAngle) return false;
         if (this.useWireOrientationAngle !== other.useWireOrientationAngle) return false;

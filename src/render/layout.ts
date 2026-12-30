@@ -7,7 +7,7 @@
 import graphlib, { Graph, Edge } from '@dagrejs/graphlib';
 const { alg } = graphlib;
 
-import { SymbolCustom, SymbolDrawing, SymbolGraphic, 
+import { SymbolCustom, SymbolCustomModule, SymbolDrawing, SymbolGraphic, 
     SymbolPlaceholder, 
     SymbolText, PlaceHolderCommands, SymbolDrawingCommands,
     SimplePoint} from "./draw_symbols.js";
@@ -1533,7 +1533,7 @@ type RenderItem = RenderComponent | RenderWire | RenderText;
 export function applyComponentParamsToSymbol(componentUnit: ComponentUnit,
     symbol: SymbolGraphic): void {
 
-    const { widthProp = null, heightProp = null } = componentUnit;
+    const { widthProp = null, heightProp = null, pinLengthProp = null } = componentUnit;
     
     const newMap = new Map(componentUnit.parameters);
 
@@ -1594,6 +1594,10 @@ export function applyComponentParamsToSymbol(componentUnit: ComponentUnit,
         }
         if (heightProp) {
             symbol.bodyHeight = milsToMM(heightProp);
+        }
+        // Module ports sit on the body edge and have no pin length
+        if (pinLengthProp && !(symbol instanceof SymbolCustomModule)) {
+            symbol.pinLength = milsToMM(pinLengthProp);
         }
     }
 

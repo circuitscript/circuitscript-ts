@@ -505,6 +505,7 @@ export class ExecutionContext {
 
             componentUnit.widthProp = unitDef.width;
             componentUnit.heightProp = unitDef.height;
+            componentUnit.pinLengthProp = unitDef.pinLength ?? null;
             componentUnit.angleProp = unitDef.angle;
             componentUnit.followWireOrientationProp = unitDef.followWireOrientation;
 

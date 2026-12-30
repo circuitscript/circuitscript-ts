@@ -1541,10 +1541,17 @@ export class KiCadSchGenerator {
             const baseName = needsPinSuffix
                 ? `${definitionName}-${numPins}_sym`
                 : `${definitionName}_sym`;
+            // A custom pin length changes the symbol geometry
+            const pinLengthText = (rc.symbol instanceof SymbolCustom
+                && rc.symbol.pinLength.toNumber() !== 2.54)
+                ? [`pin_length=${rc.symbol.pinLength.toNumber()}`] : [];
             // Includes the MPN, often the only text that differs between parts of a generic def
-            const textSignature = this.transformedProperties(rc, true)
-                .filter(l => l.name !== 'refdes' && l.name !== 'value')
-                .map(l => l.text).join('\u0001');
+            const textSignature = [
+                ...this.transformedProperties(rc, true)
+                    .filter(l => l.name !== 'refdes' && l.name !== 'value')
+                    .map(l => l.text),
+                ...pinLengthText,
+            ].join('\u0001');
             const hashSuffix = textSignature.length > 0
                 ? `_${createHash('sha256').update(textSignature).digest('hex').slice(0, 8)}`
                 : '';

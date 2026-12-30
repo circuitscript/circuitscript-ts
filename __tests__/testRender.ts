@@ -10,6 +10,7 @@ import { renderScript } from "../src/pipeline.js";
 import { defaultZoomScale } from '../src/globals.js';
 import { Logger } from '../src/logger.js';
 import { getStylesFromDocument } from '../src/styles.js';
+import { WarningCode } from '../src/objects/warnings.js';
 
 const mainPath = '__tests__/testData/renderData/';
 
@@ -193,7 +194,8 @@ describe('Render tests', () => {
         ['script131.cst', 'place_default frame param: unplaced parts, nets and ground still drawn'],
 
         ['script149.cst', 'pin names with {} placeholder are auto-numbered'],
-        ['script150.cst', 'component modifiers apply to create graphic components']
+        ['script150.cst', 'component modifiers apply to create graphic components'],
+        ['script151.cst', 'component pin_length prop']
 
     ])('render - %s (%s)', async (scriptPath, title, extra = "") => {
         const { sheetFrames, documentVariable, componentPinNets } = await renderCommon(mainPath + scriptPath);
@@ -786,5 +788,147 @@ at R1.contains
             { maxNetRenameAttempts: 1 });
         expect(hasError).toEqual(false);
         expect(orderNets(componentPinNets)).toStrictEqual(orderNets(defaultNets));
+    });
+});
+
+describe('Component pin_length property', () => {
+    const componentWith = (pinLength: string): string => `
+a = create component:
+    pins: 2
+    pin_length: ${pinLength}
+
+at a
+`;
+
+    test.each(['0', '-100', '0.00001'])('pin_length: %s is rejected', async (value) => {
+        const message = await runScriptExpectError(componentWith(value));
+        expect(message).toContain("'pin_length'");
+    });
+
+    test('non-numeric pin_length in a unit block is rejected', async () => {
+        const message = await runScriptExpectError(`
+a = create component:
+    unit:
+        pins: 2
+        pin_length: "a"
+
+at a
+`);
+        expect(message).toContain("'pin_length'");
+    });
+
+    test('non-numeric top-level pin_length is rejected', async () => {
+        const message = await runScriptExpectError(componentWith('"a"'));
+        expect(message).toContain('Invalid numeric value');
+    });
+
+    const offGridWarnings = async (script: string) => {
+        const { hasError, visitor } = await runScript(script);
+        expect(hasError).toBe(false);
+        return visitor.getWarnings()
+            .filter(w => w.code === WarningCode.ComponentPinLengthOffGrid);
+    };
+
+    test('pin_length that is not a multiple of 50 warns', async () => {
+        expect(await offGridWarnings(componentWith('75'))).toHaveLength(1);
+    });
+
+    test.each(['200', '50'])('pin_length: %s does not warn', async (value) => {
+        expect(await offGridWarnings(componentWith(value))).toHaveLength(0);
+    });
+
+    test('off-grid pin_length warns once per unit that sets it', async () => {
+        expect(await offGridWarnings(`
+a = create component:
+    unit:
+        pins: 2
+        pin_length: 75
+    unit:
+        pins: 2
+        pin_length: 100
+
+at a
+`)).toHaveLength(1);
+    });
+
+    const moduleScript = (pinLengthLine: string): string => `from "std" import *
+
+vcc = supply("VCC")
+gnd = dgnd()
+
+tmp = create module:
+    width: 1000
+    height: 700
+${pinLengthLine}
+    ports:
+        left:  [1], "signal_a", "signal_c"
+        right: [1], "signal_d"
+        top:    [3], "signal_b"
+        bottom: [3], "signal_e"
+
+    contains:
+        at port("signal_a") flip:"x"
+        wire right 100 down 100
+        add res(1k)
+
+        wire down 100
+
+        branch:
+            wire right 100
+            add port("signal_e", "output")
+
+        wire down 100
+        add res(2k)
+
+        wire down 100 right 100
+        to port("signal_c", "any")
+
+        at port("signal_b", "io")
+        wire right 100
+        add res(3k)
+        wire right 100
+        to port("signal_d", "io")
+
+at vcc
+wire down 100 right 300
+to tmp pin "signal_a"
+
+at tmp pin "signal_c"
+wire left 300 down 100
+to gnd
+
+at tmp pin "signal_e"
+wire down 100
+add res(5k)
+wire down 100
+to gnd
+
+at label("input")
+wire right 300 down 100
+to tmp pin "signal_b"
+
+at tmp pin "signal_d"
+wire right 300
+add label("output")
+`;
+
+    test('off-grid pin_length on a module does not warn', async () => {
+        expect(await offGridWarnings(moduleScript('    pin_length: 75'))).toHaveLength(0);
+    });
+
+    test('pin_length does not change a module drawing', async () => {
+        const environment = getTestEnvironment();
+        await environment.prepareSVGEnvironment();
+
+        const render = (script: string) => renderScript(script, [], {
+            dumpNets: false, dumpData: false, showStats: false,
+            environment, inputPath: 'scratch.cst',
+        });
+
+        const plain = await render(moduleScript(''));
+        const withPinLength = await render(moduleScript('    pin_length: 200'));
+        expect(plain.errors.length).toBe(0);
+        expect(withPinLength.errors.length).toBe(0);
+        expect(withPinLength.outputReturn).toBe(plain.outputReturn);
     });
 });
