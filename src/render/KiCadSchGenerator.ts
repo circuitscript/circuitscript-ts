@@ -262,7 +262,8 @@ export class KiCadSchGenerator {
             n('generator_version', this.circuitscriptVersion),
             n('uuid', rootUuid),
             n('paper', paperSize),
-            ...this.buildTitleBlock(null, sheetType),
+            // Root title is fixed; the revision comes from the sheet type.
+            ...this.buildTitleBlock(new Map([[FrameParamKeys.Title, 'Overview']]), sheetType),
             n('lib_symbols'),
             ...blocks,
             n('sheet_instances', n('path', '/', n('page', '1')))

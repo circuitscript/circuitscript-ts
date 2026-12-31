@@ -2308,7 +2308,7 @@ ${sheetParams}    at gnd
             const out = await generateAll(script, version);
             expect(out).toHaveLength(4);
             expect(out.map(o => titleBlock(o.output))).toEqual([
-                { title: 'DOC_TITLE', rev: 'R2' },
+                { title: 'Overview', rev: 'R2' },
                 { title: 'SHEET_ONE', rev: 'R2' },
                 { title: 'DOC_TITLE', rev: 'R5' },
                 { title: 'DOC_TITLE', rev: 'R2' },
@@ -2349,6 +2349,17 @@ ${sheetParams}    at part()
         test('sheet title without a sheet type exports only the title', async () => {
             const [{ output }] = await generateAll(noStd('    ..title = "Only Title"\n'), version);
             expect(titleBlock(output)).toEqual({ title: 'Only Title' });
+        });
+
+        test('root sheet without a sheet type exports only the Overview title', async () => {
+            const script = noStd() + `
+sheet:
+    ..title = "Second"
+    at part()
+`;
+            const out = await generateAll(script, version);
+            expect(out).toHaveLength(3);
+            expect(titleBlock(out[0].output)).toEqual({ title: 'Overview' });
         });
 
         test('no sheet type and no title exports no title block', async () => {
