@@ -2260,3 +2260,100 @@ sheet:
         });
     }
 });
+
+describe('KiCad title block', () => {
+    async function generateAll(script: string, version: KiCadVersion) {
+        const { hasError, visitor } = await runScript(script);
+        expect(hasError).toBe(false);
+
+        visitor.applySheetFrameComponent();
+        const { sequence, nets } = visitor.getGraph();
+        const documentVariable = visitor.getBuiltInVariable(GlobalDocumentName) as unknown as DocumentVariable;
+        const styles = getStylesFromDocument(documentVariable);
+
+        const logger = new Logger();
+        const graphEngine = new NetGraph(logger);
+        graphEngine.setStyles(styles);
+        const { graph, containerFrames } = graphEngine.generateLayoutGraph(sequence, nets);
+        const sheetFrames = await new LayoutEngine(logger).runLayout(graph, containerFrames, nets);
+        return new KiCadSchGenerator(version, '0.0.0').generate(visitor, sheetFrames, 'proj');
+    }
+
+    // Title block contents, or null when the file has none.
+    const titleBlock = (output: string): { title?: string, rev?: string } | null => {
+        const m = /\(title_block\s*((?:\((?:title|rev) "[^"]*"\)\s*)*)\)/.exec(output);
+        if (!m) return null;
+        const field = (key: string) => new RegExp(`\\(${key} "([^"]*)"\\)`).exec(m[1])?.[1];
+        const result: { title?: string, rev?: string } = {};
+        const title = field('title');
+        const rev = field('rev');
+        if (title !== undefined) result.title = title;
+        if (rev !== undefined) result.rev = rev;
+        return result;
+    };
+
+    const singleSheet = (header: string, sheetParams = '') => `from "std" import *
+${header}
+gnd = dgnd()
+
+sheet:
+${sheetParams}    at gnd
+    wire down 100
+    to gnd
+`;
+
+    describe.each([KiCadVersion.V9, KiCadVersion.V10])('V%s', (version) => {
+        test('sheet params override the document defaults on each sheet', async () => {
+            const script = readFileSync('__tests__/testData/renderData/script148.cst', 'utf8');
+            const out = await generateAll(script, version);
+            expect(out).toHaveLength(4);
+            expect(out.map(o => titleBlock(o.output))).toEqual([
+                { title: 'DOC_TITLE', rev: 'R2' },
+                { title: 'SHEET_ONE', rev: 'R2' },
+                { title: 'DOC_TITLE', rev: 'R5' },
+                { title: 'DOC_TITLE', rev: 'R2' },
+            ]);
+        });
+
+        test('title block follows the paper node', async () => {
+            const [{ output }] = await generateAll(
+                singleSheet('document.sheet_type = sheet_A4("R7", title="Main")'), version);
+            expect(output).toMatch(/\(paper "A4"\)\s*\(title_block\s*\(title "Main"\)\s*\(rev "R7"\)\s*\)\s*\(lib_symbols/);
+        });
+
+        test('sheet type defaults are exported', async () => {
+            const [{ output }] = await generateAll(
+                singleSheet('document.sheet_type = sheet_A4()'), version);
+            expect(titleBlock(output)).toEqual({ title: 'Sheet title', rev: 'V1' });
+        });
+
+        test('numeric revision is exported as text', async () => {
+            const [{ output }] = await generateAll(
+                singleSheet('document.sheet_type = sheet_A4()', '    ..revision = 3\n'), version);
+            expect(titleBlock(output)).toEqual({ title: 'Sheet title', rev: '3' });
+        });
+
+        // Without std there is no default sheet type (std sets sheet_A4()).
+        const noStd = (sheetParams = '') => `def part():
+    return create component:
+        pins: 2
+        type: "res"
+        display: create graphic:
+            pin: 1, "1", "passive", 0, 0, -100, 0
+            pin: 2, "2", "passive", 0, 0, 100, 0
+
+sheet:
+${sheetParams}    at part()
+`;
+
+        test('sheet title without a sheet type exports only the title', async () => {
+            const [{ output }] = await generateAll(noStd('    ..title = "Only Title"\n'), version);
+            expect(titleBlock(output)).toEqual({ title: 'Only Title' });
+        });
+
+        test('no sheet type and no title exports no title block', async () => {
+            const [{ output }] = await generateAll(noStd(), version);
+            expect(output).not.toContain('(title_block');
+        });
+    });
+});

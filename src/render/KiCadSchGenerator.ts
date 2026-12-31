@@ -173,7 +173,10 @@ export class KiCadSchGenerator {
         if (singleSheet) return sheetEntries;
 
         const rootUuid = deterministicUUID(`${projectName}-root`);
-        const rootOutput = this.generateRootSheet(names, projectName, paperSize, rootUuid);
+        const rootSheetType = (sheetFrames[0]?.frame.frame.parameters
+            .get(FrameParamKeys.SheetType) ?? null) as ClassComponent | null;
+        const rootOutput = this.generateRootSheet(names, projectName, paperSize, rootUuid,
+            rootSheetType);
         return [{ fileName: projectName, output: rootOutput }, ...sheetEntries];
     }
 
@@ -219,7 +222,8 @@ export class KiCadSchGenerator {
 
     /** Root page with one hierarchical sheet block per child sheet. */
     generateRootSheet(sheets: { sheetName: string, fileName: string }[],
-        projectName: string, paperSize: string, rootUuid: string): string {
+        projectName: string, paperSize: string, rootUuid: string,
+        sheetType: ClassComponent | null = null): string {
         const snap = (v: number): number => Math.round(v / 1.27) * 1.27;
         const w = 50.8, h = 25.4, gap = 12.7, cols = 2, x0 = 25.4, y0 = 25.4;
 
@@ -258,6 +262,7 @@ export class KiCadSchGenerator {
             n('generator_version', this.circuitscriptVersion),
             n('uuid', rootUuid),
             n('paper', paperSize),
+            ...this.buildTitleBlock(null, sheetType),
             n('lib_symbols'),
             ...blocks,
             n('sheet_instances', n('path', '/', n('page', '1')))
@@ -364,6 +369,8 @@ export class KiCadSchGenerator {
             n('generator_version', this.circuitscriptVersion),
             n('uuid', schematicUuid),
             n('paper', paperSize),
+            ...this.buildTitleBlock(sheetFrame.frame.frame.parameters,
+                sheetFrame.frame.frame.parameters.get(FrameParamKeys.SheetType) ?? null),
 
             // lib_symbols
             n('lib_symbols',
@@ -407,6 +414,29 @@ export class KiCadSchGenerator {
         );
 
         return printTree(root);
+    }
+
+    /*
+     * Title block with the sheet's title and revision. Frame params (..title,
+     * ..revision) override the sheet type's defaults, as in the SVG output.
+     * Emits nothing when neither value is set.
+     */
+    private buildTitleBlock(frameParams: Map<string, unknown> | null,
+        sheetType: ClassComponent | null): N[] {
+        const resolve = (key: string): string | null => {
+            const value = frameParams?.get(key) ?? sheetType?.parameters.get(key);
+            const text = formatParamValue(value);
+            return text !== null && text !== '' ? text : null;
+        };
+
+        const title = resolve(FrameParamKeys.Title);
+        const rev = resolve(FrameParamKeys.Revision);
+        if (title === null && rev === null) return [];
+
+        return [n('title_block',
+            ...(title !== null ? [n('title', title)] : []),
+            ...(rev !== null ? [n('rev', rev)] : []),
+        )];
     }
 
     // -----------------------------------------------------------------------
