@@ -80,6 +80,7 @@ export enum FrameParamKeys {
     PlaceDefault = 'place_default', // Default `place` state for components in the frame
 
     Revision = 'revision',
+    Date = 'date',
 }
 
 /** Identifiers accepted after the optional title in a frame header. */

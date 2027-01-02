@@ -262,7 +262,7 @@ export class KiCadSchGenerator {
             n('generator_version', this.circuitscriptVersion),
             n('uuid', rootUuid),
             n('paper', paperSize),
-            // Root title is fixed; the revision comes from the sheet type.
+            // Root title is fixed; the revision and date come from the sheet type.
             ...this.buildTitleBlock(new Map([[FrameParamKeys.Title, 'Overview']]), sheetType),
             n('lib_symbols'),
             ...blocks,
@@ -418,9 +418,9 @@ export class KiCadSchGenerator {
     }
 
     /*
-     * Title block with the sheet's title and revision. Frame params (..title,
-     * ..revision) override the sheet type's defaults, as in the SVG output.
-     * Emits nothing when neither value is set.
+     * Title block with the sheet's title, date and revision. Frame params
+     * (..title, ..date, ..revision) override the sheet type's defaults, as in
+     * the SVG output. Emits nothing when no value is set.
      */
     private buildTitleBlock(frameParams: Map<string, unknown> | null,
         sheetType: ClassComponent | null): N[] {
@@ -431,11 +431,13 @@ export class KiCadSchGenerator {
         };
 
         const title = resolve(FrameParamKeys.Title);
+        const date = resolve(FrameParamKeys.Date);
         const rev = resolve(FrameParamKeys.Revision);
-        if (title === null && rev === null) return [];
+        if (title === null && date === null && rev === null) return [];
 
         return [n('title_block',
             ...(title !== null ? [n('title', title)] : []),
+            ...(date !== null ? [n('date', date)] : []),
             ...(rev !== null ? [n('rev', rev)] : []),
         )];
     }

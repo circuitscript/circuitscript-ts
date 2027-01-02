@@ -1,0 +1,21 @@
+from "std" import *
+
+document.sheet_type = sheet_A4("R2", title="DOC_TITLE", date="2026-12-31")
+gnd = dgnd()
+
+sheet:
+    at gnd
+    wire down 100
+    to gnd
+
+sheet:
+    ..date = "2027-01-15"
+    at gnd
+    wire down 100
+    to gnd
+
+sheet:
+    ..date = ""
+    at gnd
+    wire down 100
+    to gnd

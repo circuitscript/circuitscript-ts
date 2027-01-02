@@ -380,7 +380,20 @@ describe('Render tests', () => {
         expect(svgOutput).not.toContain('Rev: V1');
     });
 
-    test('every sheet_Ax accepts revision and title and keeps defaults', async () => {
+    test('sheet_Ax date default with per-sheet overrides', async () => {
+        const { sheetFrames, documentVariable } = await renderCommon(mainPath + 'scriptSheetDate.cst');
+        const styles = getStylesFromDocument(documentVariable);
+        const { canvas: svgCanvas } = renderSheetsToSVG(sheetFrames,
+            new Logger(), documentVariable, styles);
+        const svgOutput = generateSvgOutput(svgCanvas, defaultZoomScale);
+        const count = (text: string): number => svgOutput.split(text).length - 1;
+
+        expect(count('Date: 2026-12-31')).toBe(1);
+        expect(count('Date: 2027-01-15')).toBe(1);
+        expect(count('Date: ')).toBe(2);
+    });
+
+    test('every sheet_Ax accepts revision, title and date and keeps defaults', async () => {
         const environment = getTestEnvironment();
         await environment.prepareSVGEnvironment();
 
@@ -392,10 +405,12 @@ describe('Render tests', () => {
             });
 
         for (const size of ['A1', 'A2', 'A3', 'A4', 'A5', 'A6']) {
-            const result = await render(`sheet_${size}(revision="RX_${size}", title="T_${size}")`);
+            const result = await render(
+                `sheet_${size}(revision="RX_${size}", title="T_${size}", date="D_${size}")`);
             expect(result.errors.length).toBe(0);
             expect(result.outputReturn).toContain(`Rev: RX_${size}`);
             expect(result.outputReturn).toContain(`T_${size}`);
+            expect(result.outputReturn).toContain(`Date: D_${size}`);
             expect(result.outputReturn).toContain(`Size: ${size}`);
         }
 
@@ -408,6 +423,7 @@ describe('Render tests', () => {
         expect(result.errors.length).toBe(0);
         expect(result.outputReturn).toContain('Rev: V1');
         expect(result.outputReturn).toContain('Sheet title');
+        expect(result.outputReturn).not.toContain('Date: ');
     });
 
     test('graphic pre: block variables drive later commands', async () => {

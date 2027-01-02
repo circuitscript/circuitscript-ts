@@ -668,6 +668,10 @@
         "variable"
     ],
     [
+        "--.[std].sheet_generator_sym.date",
+        "variable"
+    ],
+    [
         "--.[std].sheet_generator_sym.horizontal_1",
         "variable"
     ],
@@ -788,6 +792,10 @@
         "variable"
     ],
     [
+        "--.[std].sheet_A1_sym.date",
+        "variable"
+    ],
+    [
         "--.to_mils",
         "function"
     ],
@@ -816,6 +824,10 @@
         "variable"
     ],
     [
+        "--.[std].sheet_A2_sym.date",
+        "variable"
+    ],
+    [
         "--.[std].sheet_A2_sym.paper_width",
         "variable"
     ],
@@ -837,6 +849,10 @@
     ],
     [
         "--.[std].sheet_A3_sym.title",
+        "variable"
+    ],
+    [
+        "--.[std].sheet_A3_sym.date",
         "variable"
     ],
     [
@@ -864,6 +880,10 @@
         "variable"
     ],
     [
+        "--.[std].sheet_A4_sym.date",
+        "variable"
+    ],
+    [
         "--.[std].sheet_A4_sym.paper_width",
         "variable"
     ],
@@ -888,6 +908,10 @@
         "variable"
     ],
     [
+        "--.[std].sheet_A5_sym.date",
+        "variable"
+    ],
+    [
         "--.[std].sheet_A5_sym.paper_width",
         "variable"
     ],
@@ -909,6 +933,10 @@
     ],
     [
         "--.[std].sheet_A6_sym.title",
+        "variable"
+    ],
+    [
+        "--.[std].sheet_A6_sym.date",
         "variable"
     ],
     [

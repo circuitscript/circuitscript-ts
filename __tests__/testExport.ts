@@ -2280,14 +2280,16 @@ describe('KiCad title block', () => {
     }
 
     // Title block contents, or null when the file has none.
-    const titleBlock = (output: string): { title?: string, rev?: string } | null => {
-        const m = /\(title_block\s*((?:\((?:title|rev) "[^"]*"\)\s*)*)\)/.exec(output);
+    const titleBlock = (output: string): { title?: string, date?: string, rev?: string } | null => {
+        const m = /\(title_block\s*((?:\((?:title|date|rev) "[^"]*"\)\s*)*)\)/.exec(output);
         if (!m) return null;
         const field = (key: string) => new RegExp(`\\(${key} "([^"]*)"\\)`).exec(m[1])?.[1];
-        const result: { title?: string, rev?: string } = {};
+        const result: { title?: string, date?: string, rev?: string } = {};
         const title = field('title');
+        const date = field('date');
         const rev = field('rev');
         if (title !== undefined) result.title = title;
+        if (date !== undefined) result.date = date;
         if (rev !== undefined) result.rev = rev;
         return result;
     };
@@ -2321,6 +2323,24 @@ ${sheetParams}    at gnd
             expect(output).toMatch(/\(paper "A4"\)\s*\(title_block\s*\(title "Main"\)\s*\(rev "R7"\)\s*\)\s*\(lib_symbols/);
         });
 
+        test('sheet date defaults to the document date with per-sheet overrides', async () => {
+            const script = readFileSync('__tests__/testData/renderData/scriptSheetDate.cst', 'utf8');
+            const out = await generateAll(script, version);
+            expect(out).toHaveLength(4);
+            expect(out.map(o => titleBlock(o.output))).toEqual([
+                { title: 'Overview', date: '2026-12-31', rev: 'R2' },
+                { title: 'DOC_TITLE', date: '2026-12-31', rev: 'R2' },
+                { title: 'DOC_TITLE', date: '2027-01-15', rev: 'R2' },
+                { title: 'DOC_TITLE', rev: 'R2' },
+            ]);
+        });
+
+        test('date is exported between title and rev', async () => {
+            const [{ output }] = await generateAll(
+                singleSheet('document.sheet_type = sheet_A4("R7", title="Main", date="2026-12-31")'), version);
+            expect(output).toMatch(/\(title_block\s*\(title "Main"\)\s*\(date "2026-12-31"\)\s*\(rev "R7"\)\s*\)/);
+        });
+
         test('sheet type defaults are exported', async () => {
             const [{ output }] = await generateAll(
                 singleSheet('document.sheet_type = sheet_A4()'), version);
@@ -2349,6 +2369,11 @@ ${sheetParams}    at part()
         test('sheet title without a sheet type exports only the title', async () => {
             const [{ output }] = await generateAll(noStd('    ..title = "Only Title"\n'), version);
             expect(titleBlock(output)).toEqual({ title: 'Only Title' });
+        });
+
+        test('sheet date without a sheet type exports only the date', async () => {
+            const [{ output }] = await generateAll(noStd('    ..date = "2026-12-31"\n'), version);
+            expect(titleBlock(output)).toEqual({ date: '2026-12-31' });
         });
 
         test('root sheet without a sheet type exports only the Overview title', async () => {
