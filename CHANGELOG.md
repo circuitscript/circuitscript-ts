@@ -1,6 +1,28 @@
 # Changelog
 
-## [v0.14.2](https://github.com/circuitscript/circuitscript-ts/compare/v0.14.1...v0.14.2)
+## [v0.14.3](https://github.com/circuitscript/circuitscript-ts/compare/v0.14.2...v0.14.3)
+
+[0823b6d](https://github.com/circuitscript/circuitscript-ts/commit/0823b6df423aa9cbe2de2bd5f9175fd2d42262b4)Add sheet date to the title block and KiCad export
+- 
+- sheet_A1..sheet_A6 take a date argument as the document-wide default,
+- and each sheet can override it with ..date. The date is drawn in the
+- title block when set and exported to the KiCad title block between
+- title and rev.
+
+[4e9bd6d](https://github.com/circuitscript/circuitscript-ts/commit/4e9bd6dd4988402a2ac7878c76fe02ef88c3265f)Export sheet title and revision to the KiCad title block
+- 
+- Each sheet's title_block takes ..title and ..revision from the sheet's
+- frame params, falling back to the sheet type's defaults. The root sheet
+- uses the first sheet's sheet type. No title_block is emitted when
+- neither value is set.
+
+[137b459](https://github.com/circuitscript/circuitscript-ts/commit/137b459edee6a4886c1999e984ad7c3a9edf7538)Title the KiCad root sheet "Overview"
+- 
+- The root sheet's title block now always uses the title "Overview". Its
+- revision still comes from the document's sheet type, and is left out
+- when there is no sheet type.
+
+## [v0.14.2](https://github.com/circuitscript/circuitscript-ts/compare/v0.14.1...v0.14.2) - 2026-12-30
 
 [05614e5](https://github.com/circuitscript/circuitscript-ts/commit/05614e53b6440d2dd234765af6c9d520e1a341d7)Copy imported names into the importing scope
 - 
